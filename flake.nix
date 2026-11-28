@@ -2,7 +2,7 @@
   description = "IOT automation for people who think like programmers";
 
   inputs = {
-    nixpkgs.url = "github:NixOS/nixpkgs/nixos-26.05";
+    nixpkgs.url = "github:NixOS/nixpkgs/nixos-26.11";
     nixpkgs-unstable.url = "github:NixOS/nixpkgs/nixos-unstable";
     flake-utils.url = "github:numtide/flake-utils";
     rust-overlay.url = "github:oxalica/rust-overlay";
@@ -82,12 +82,15 @@
           };
 
           # Expose the npm CLI tools (webpack etc.) on PATH, like buildNpmPackage's $out/bin used to.
-          nodePackagesCli = pkgs.runCommand "robotica-frontend-cli" {
-            nativeBuildInputs = [ nodePackages ];
-          } ''
-            mkdir -p $out/bin
-            ln -s ${nodePackages}/node_modules/.bin/* $out/bin/
-          '';
+          nodePackagesCli =
+            pkgs.runCommand "robotica-frontend-cli"
+              {
+                nativeBuildInputs = [ nodePackages ];
+              }
+              ''
+                mkdir -p $out/bin
+                ln -s ${nodePackages}/node_modules/.bin/* $out/bin/
+              '';
 
           build_env = {
             BUILD_DATE = with flockenzeit.lib.splitSecondsSinceEpoch { } self.lastModified; "${F}T${T}${Z}";
@@ -328,7 +331,7 @@
                   inherit cargoArtifacts;
                   doCheck = true;
 
-                  postFixup = pkgs.lib.optional pkgs.stdenv.isLinux ''
+                  postFixup = pkgs.lib.optional pkgs.stdenv.hostPlatform.isLinux ''
                     rpath=$(patchelf --print-rpath $out/bin/robotica-slint)
                     patchelf --set-rpath "$rpath:${libPath}" $out/bin/robotica-slint
                   '';
