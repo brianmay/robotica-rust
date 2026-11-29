@@ -1,0 +1,75 @@
+error: Hours must be an integer
+ --> tests/compile_fail/duration_constant.rs:4:5
+  |
+4 |     duration_constant!(-01:02:03);
+  |     ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+  |
+  = note: this error originates in the macro `duration_constant` (in Nightly builds, run with -Z macro-backtrace for more info)
+
+error: Minutes must be an integer
+ --> tests/compile_fail/duration_constant.rs:5:5
+  |
+5 |     duration_constant!(01:-01:03);
+  |     ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+  |
+  = note: this error originates in the macro `duration_constant` (in Nightly builds, run with -Z macro-backtrace for more info)
+
+error: Minutes must be between 0 and 59
+ --> tests/compile_fail/duration_constant.rs:6:5
+  |
+6 |     duration_constant!(01:60:03);
+  |     ^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+  |
+  = note: this error originates in the macro `duration_constant` (in Nightly builds, run with -Z macro-backtrace for more info)
+
+error: Seconds must be an integer
+ --> tests/compile_fail/duration_constant.rs:7:5
+  |
+7 |     duration_constant!(01:02:-01);
+  |     ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+  |
+  = note: this error originates in the macro `duration_constant` (in Nightly builds, run with -Z macro-backtrace for more info)
+
+error: Seconds must be between 0 and 59
+ --> tests/compile_fail/duration_constant.rs:8:5
+  |
+8 |     duration_constant!(01:02:60);
+  |     ^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+  |
+  = note: this error originates in the macro `duration_constant` (in Nightly builds, run with -Z macro-backtrace for more info)
+
+error: expected integer literal
+ --> tests/compile_fail/duration_constant.rs:9:24
+  |
+9 |     duration_constant!(1.5:02:60);
+  |                        ^^^
+
+error: Number must be an integer
+  --> tests/compile_fail/duration_constant.rs:10:5
+   |
+10 |     duration_constant!(-2 days);
+   |     ^^^^^^^^^^^^^^^^^^^^^^^^^^^
+   |
+   = note: this error originates in the macro `duration_constant` (in Nightly builds, run with -Z macro-backtrace for more info)
+
+error: Number must be an integer
+  --> tests/compile_fail/duration_constant.rs:11:5
+   |
+11 |     duration_constant!(-3 hours);
+   |     ^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+   |
+   = note: this error originates in the macro `duration_constant` (in Nightly builds, run with -Z macro-backtrace for more info)
+
+error: Number must be an integer
+  --> tests/compile_fail/duration_constant.rs:12:5
+   |
+12 |     duration_constant!(-4 minutes);
+   |     ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+   |
+   = note: this error originates in the macro `duration_constant` (in Nightly builds, run with -Z macro-backtrace for more info)
+
+error: expected integer literal
+  --> tests/compile_fail/duration_constant.rs:13:24
+   |
+13 |     duration_constant!(2.5 days);
+   |                        ^^^

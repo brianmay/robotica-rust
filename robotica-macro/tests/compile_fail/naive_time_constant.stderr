@@ -1,0 +1,65 @@
+error: Hours must be an integer
+ --> tests/compile_fail/naive_time_constant.rs:4:5
+  |
+4 |     naive_time_constant!(-01:02:03);
+  |     ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+  |
+  = note: this error originates in the macro `naive_time_constant` (in Nightly builds, run with -Z macro-backtrace for more info)
+
+error: Minutes must be an integer
+ --> tests/compile_fail/naive_time_constant.rs:5:5
+  |
+5 |     naive_time_constant!(01:-01:03);
+  |     ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+  |
+  = note: this error originates in the macro `naive_time_constant` (in Nightly builds, run with -Z macro-backtrace for more info)
+
+error: Minutes must be between 0 and 59
+ --> tests/compile_fail/naive_time_constant.rs:6:5
+  |
+6 |     naive_time_constant!(01:60:03);
+  |     ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+  |
+  = note: this error originates in the macro `naive_time_constant` (in Nightly builds, run with -Z macro-backtrace for more info)
+
+error: Seconds must be an integer
+ --> tests/compile_fail/naive_time_constant.rs:7:5
+  |
+7 |     naive_time_constant!(01:02:-01);
+  |     ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+  |
+  = note: this error originates in the macro `naive_time_constant` (in Nightly builds, run with -Z macro-backtrace for more info)
+
+error: Seconds must be between 0 and 59
+ --> tests/compile_fail/naive_time_constant.rs:8:5
+  |
+8 |     naive_time_constant!(01:02:60);
+  |     ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+  |
+  = note: this error originates in the macro `naive_time_constant` (in Nightly builds, run with -Z macro-backtrace for more info)
+
+error: Hours must be between 0 and 23
+ --> tests/compile_fail/naive_time_constant.rs:9:5
+  |
+9 |     naive_time_constant!(24:00:00);
+  |     ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+  |
+  = note: this error originates in the macro `naive_time_constant` (in Nightly builds, run with -Z macro-backtrace for more info)
+
+error: expected integer literal
+  --> tests/compile_fail/naive_time_constant.rs:10:26
+   |
+10 |     naive_time_constant!(1.5:02:60);
+   |                          ^^^
+
+error: expected `:`
+  --> tests/compile_fail/naive_time_constant.rs:11:28
+   |
+11 |     naive_time_constant!(2 days);
+   |                            ^^^^
+
+error: expected integer literal
+  --> tests/compile_fail/naive_time_constant.rs:12:26
+   |
+12 |     naive_time_constant!(2.5 days);
+   |                          ^^^

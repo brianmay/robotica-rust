@@ -347,6 +347,68 @@
               pkg = pkg;
             };
 
+          # Clippy and test checks for a single host-system crate.
+          # extraAttrs override or extend the common crane attributes
+          # (e.g. buildInputs or nativeBuildInputs).
+          cargoCheck =
+            pname: extraAttrs:
+            let
+              common = {
+                inherit pname;
+                version = "0.1.0";
+                src = ./.;
+                cargoExtraArgs = "-p ${pname}";
+                nativeBuildInputs = with pkgs; [ pkg-config ];
+              } // extraAttrs;
+
+              # Build *just* the cargo dependencies, so we can reuse
+              # all of that work (e.g. via cachix) when running in CI
+              cargoArtifacts = craneLib.buildDepsOnly common;
+
+              # Run clippy (and deny all warnings) on the crate source.
+              clippy = craneLib.cargoClippy (
+                {
+                  inherit cargoArtifacts;
+                  cargoClippyExtraArgs = "-- --deny warnings";
+                }
+                // common
+              );
+
+              # Build the actual crate itself and run its tests.
+              pkg = craneLib.buildPackage (
+                {
+                  inherit cargoArtifacts;
+                  doCheck = true;
+                }
+                // common
+                // build_env
+              );
+            in
+            {
+              clippy = clippy;
+              pkg = pkg;
+            };
+
+          # macrotest runs `cargo expand` on the expansion test cases, so
+          # cargo-expand must be available at test time.
+          robotica-macro = cargoCheck "robotica-macro" {
+            nativeBuildInputs = with pkgs; [ cargo-expand ];
+          };
+
+          robotica-common = cargoCheck "robotica-common" {
+            buildInputs = with pkgs; [ protobuf ];
+          };
+
+          robotica-tokio = cargoCheck "robotica-tokio" {
+            buildInputs = with pkgs; [ openssl protobuf ];
+            # The #[sqlx::test] integration tests in src/database/ need a
+            # live PostgreSQL database and DATABASE_URL, which is provided
+            # by the devenv shell but not by the build sandbox. End-to-end
+            # database behaviour is covered by the test_robotica_backend
+            # NixOS test.
+            cargoTestExtraArgs = "-- --skip database::";
+          };
+
           libPath = pkgs.lib.makeLibraryPath [
             pkgs.libGL
             pkgs.libxkbcommon
@@ -560,6 +622,12 @@
             robotica-freeswitch-clippy = robotica-freeswitch.clippy;
             # freeswitch-coverage = robotica-freeswitch.coverage;
             robotica-freeswitch = robotica-freeswitch.pkg;
+            robotica-macro-clippy = robotica-macro.clippy;
+            robotica-macro = robotica-macro.pkg;
+            robotica-common-clippy = robotica-common.clippy;
+            robotica-common = robotica-common.pkg;
+            robotica-tokio-clippy = robotica-tokio.clippy;
+            robotica-tokio = robotica-tokio.pkg;
             inherit robotica-frontend-bindgen;
             # TODO check if this works in CI
             inherit test_robotica_backend;
