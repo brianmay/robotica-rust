@@ -5094,9 +5094,9 @@ checksum = "d6790f58c7ff633d8771f42965289203411a5e5c68388703c06e14f24770b41e"
 
 [[package]]
 name = "openid"
-version = "0.25.0"
+version = "0.26.0"
 source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "4de5fcf3e6e45c731d30ea7a528a17a5f52f7a4bb78e07dda50b847e15fac448"
+checksum = "d92f62c01cb19c6e3dbf34c84e4b0c774bcfbaa179b6397339754da145497bd7"
 dependencies = [
  "base64 0.22.1",
  "biscuit",
