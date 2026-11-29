@@ -97,6 +97,21 @@
             VCS_REF = "${self.rev or "dirty"}";
           };
 
+          # crane's buildDepsOnly replaces each crate's source with a stub
+          # that references none of its dependencies, so cargo's
+          # unused-dependency lint would warn about every package-specific
+          # dependency on every *-deps build. Allow the lint in the stub
+          # manifests only; real builds keep the default level.
+          dummySrcLintAllow = ''
+            find "$out" -name Cargo.toml -type f | while read -r f; do
+              if grep -q '^\[package\]' "$f" && ! grep -q '^\[lints' "$f"; then
+                # The stub manifests are copied from the store with mode 444.
+                chmod u+w "$f"
+                printf '\n[lints.cargo]\nunused_dependencies = "allow"\n' >>"$f"
+              fi
+            done
+          '';
+
           robotica-frontend =
             let
               common = {
@@ -115,7 +130,9 @@
 
               # Build *just* the cargo dependencies, so we can reuse
               # all of that work (e.g. via cachix) when running in CI
-              cargoArtifacts = craneLib.buildDepsOnly common;
+              cargoArtifacts = craneLib.buildDepsOnly (
+                common // { extraDummyScript = dummySrcLintAllow; }
+              );
 
               # Run clippy (and deny all warnings) on the crate source.
               clippy = craneLib.cargoClippy (
@@ -182,7 +199,9 @@
 
               # Build *just* the cargo dependencies, so we can reuse
               # all of that work (e.g. via cachix) when running in CI
-              cargoArtifacts = craneLib.buildDepsOnly common;
+              cargoArtifacts = craneLib.buildDepsOnly (
+                common // { extraDummyScript = dummySrcLintAllow; }
+              );
 
               # Run clippy (and deny all warnings) on the crate source.
               clippy = craneLib.cargoClippy (
@@ -230,7 +249,9 @@
 
               # Build *just* the cargo dependencies, so we can reuse
               # all of that work (e.g. via cachix) when running in CI
-              cargoArtifacts = craneLib.buildDepsOnly common;
+              cargoArtifacts = craneLib.buildDepsOnly (
+                common // { extraDummyScript = dummySrcLintAllow; }
+              );
 
               # Run clippy (and deny all warnings) on the crate source.
               clippy = craneLib.cargoClippy (
@@ -302,7 +323,9 @@
 
               # Build *just* the cargo dependencies, so we can reuse
               # all of that work (e.g. via cachix) when running in CI
-              cargoArtifacts = craneLib.buildDepsOnly common;
+              cargoArtifacts = craneLib.buildDepsOnly (
+                common // { extraDummyScript = dummySrcLintAllow; }
+              );
 
               # Run clippy (and deny all warnings) on the crate source.
               clippy = craneLib.cargoClippy (
@@ -363,7 +386,9 @@
 
               # Build *just* the cargo dependencies, so we can reuse
               # all of that work (e.g. via cachix) when running in CI
-              cargoArtifacts = craneLib.buildDepsOnly common;
+              cargoArtifacts = craneLib.buildDepsOnly (
+                common // { extraDummyScript = dummySrcLintAllow; }
+              );
 
               # Run clippy (and deny all warnings) on the crate source.
               clippy = craneLib.cargoClippy (
