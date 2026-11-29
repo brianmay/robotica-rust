@@ -1,3 +1,7 @@
+// Load bootstrap so the @extends below can see bootstrap's selectors
+// (extends don't cross module boundaries under the @use module system).
+@use "bootstrap/scss/bootstrap";
+
 h2 {
     margin-top: 20px;
 }

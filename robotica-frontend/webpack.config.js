@@ -67,7 +67,10 @@ module.exports = {
           loader: 'sass-loader',
           options: {
             sassOptions: {
-              charset: false
+              charset: false,
+              // Bootstrap 5.3 still uses sass built-ins and @imports that are
+              // deprecated in dart-sass 3.0; silence warnings from node_modules.
+              quietDeps: true
             }
           }
         }
