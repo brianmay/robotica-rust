@@ -34,6 +34,17 @@ pub struct ConfigMetric {
     mqtt_topic: String,
     influx_topic: String,
     metric_type: ConfigMetricType,
+    /// Z-Wave endpoints monitored by `zwave_switch` metrics: single
+    /// outlets use the root endpoint (0), powerboards one endpoint per
+    /// socket (1, 2, ...). Ignored by other metric types.
+    #[serde(default = "default_zwave_endpoints")]
+    endpoints: Vec<u8>,
+}
+
+/// Default `ConfigMetric::endpoints`: the root endpoint, as used by
+/// single-outlet Z-Wave switches.
+fn default_zwave_endpoints() -> Vec<u8> {
+    vec![0]
 }
 
 #[derive(Copy, Clone, Debug, PartialEq, Eq)]
@@ -79,52 +90,9 @@ impl From<ConfigMetric> for Vec<RawMetric> {
                 influx_topic: metric.influx_topic,
                 metric_type: RawMetricType::FishTank,
             }],
-            ConfigMetricType::ZwaveSwitch => vec![
-                RawMetric {
-                    mqtt_topic: format!(
-                        "{mqtt_topic}/50/0/value/65537",
-                        mqtt_topic = metric.mqtt_topic
-                    ),
-                    influx_topic: format!(
-                        "{influx_topic}/50/0/value/65537",
-                        influx_topic = metric.influx_topic
-                    ),
-                    metric_type: RawMetricType::ZwaveF64,
-                },
-                RawMetric {
-                    mqtt_topic: format!(
-                        "{mqtt_topic}/50/0/value/66049",
-                        mqtt_topic = metric.mqtt_topic
-                    ),
-                    influx_topic: format!(
-                        "{influx_topic}/50/0/value/66049",
-                        influx_topic = metric.influx_topic
-                    ),
-                    metric_type: RawMetricType::ZwaveF64,
-                },
-                RawMetric {
-                    mqtt_topic: format!(
-                        "{mqtt_topic}/50/0/value/66561",
-                        mqtt_topic = metric.mqtt_topic
-                    ),
-                    influx_topic: format!(
-                        "{influx_topic}/50/0/value/66561",
-                        influx_topic = metric.influx_topic
-                    ),
-                    metric_type: RawMetricType::ZwaveF64,
-                },
-                RawMetric {
-                    mqtt_topic: format!(
-                        "{mqtt_topic}/50/0/value/66817",
-                        mqtt_topic = metric.mqtt_topic
-                    ),
-                    influx_topic: format!(
-                        "{influx_topic}/50/0/value/66817",
-                        influx_topic = metric.influx_topic
-                    ),
-                    metric_type: RawMetricType::ZwaveF64,
-                },
-            ],
+            ConfigMetricType::ZwaveSwitch => {
+                zwave_switch_metrics(&metric.mqtt_topic, &metric.influx_topic, &metric.endpoints)
+            }
             ConfigMetricType::AnaviTemperature => vec![RawMetric {
                 mqtt_topic: metric.mqtt_topic,
                 influx_topic: metric.influx_topic,
@@ -150,6 +118,32 @@ impl From<ConfigMetric> for Vec<RawMetric> {
             }
         }
     }
+}
+
+/// Expand a `zwave_switch` config entry into one `RawMetric` per
+/// Z-Wave endpoint and Meter command class (50) value.
+///
+/// Single outlets publish on the root endpoint (0) while powerboards
+/// publish one endpoint per socket (1, 2, ...), so the endpoints to
+/// monitor are supplied by the configuration. The four value IDs cover
+/// power (W), voltage (V), current (A) and energy (kWh); devices that
+/// do not publish some of them simply never fire on those
+/// subscriptions, which is harmless.
+fn zwave_switch_metrics(mqtt_topic: &str, influx_topic: &str, endpoints: &[u8]) -> Vec<RawMetric> {
+    // Meter command class (50) value IDs: power, voltage, current, energy.
+    const METER_VALUES: &[u32] = &[65537, 66049, 66561, 66817];
+
+    let mut metrics = Vec::with_capacity(endpoints.len() * METER_VALUES.len());
+    for &endpoint in endpoints {
+        for &value in METER_VALUES {
+            metrics.push(RawMetric {
+                mqtt_topic: format!("{mqtt_topic}/50/{endpoint}/value/{value}"),
+                influx_topic: format!("{influx_topic}/50/{endpoint}/value/{value}"),
+                metric_type: RawMetricType::ZwaveF64,
+            });
+        }
+    }
+    metrics
 }
 
 /// Expand a single `climacontrol_ac` config entry into one `RawMetric` per
@@ -657,6 +651,7 @@ mod tests {
             mqtt_topic: mqtt_prefix.to_string(),
             influx_topic: influx_prefix.to_string(),
             metric_type: ConfigMetricType::ClimacontrolAc,
+            endpoints: vec![0],
         };
 
         let raw: Vec<RawMetric> = metric.into();
@@ -686,6 +681,7 @@ mod tests {
             mqtt_topic: "climacontrol/HVAC_E07578".to_string(),
             influx_topic: "ac/dining_room".to_string(),
             metric_type: ConfigMetricType::ClimacontrolAc,
+            endpoints: vec![0],
         };
         let raw: Vec<RawMetric> = metric.into();
 
@@ -735,5 +731,56 @@ mod tests {
                     metric_type: climacontrol_ac\n";
         let metric: ConfigMetric = serde_yaml_ng::from_str(yaml).unwrap();
         assert_eq!(metric.metric_type, ConfigMetricType::ClimacontrolAc);
+    }
+
+    /// A `zwave_switch` entry with multiple endpoints should expand into
+    /// one `RawMetric` per endpoint and meter value, with both the
+    /// endpoint and the value ID embedded in the MQTT and `InfluxDB`
+    /// topics so each outlet gets its own measurement.
+    #[test]
+    fn test_zwave_switch_expands_all_endpoints() {
+        let metric = ConfigMetric {
+            mqtt_topic: "zwave/Passage/Powerboard".to_string(),
+            influx_topic: "zwave/Passage/Powerboard".to_string(),
+            metric_type: ConfigMetricType::ZwaveSwitch,
+            endpoints: vec![1, 2, 3, 4, 5, 6],
+        };
+
+        let raw: Vec<RawMetric> = metric.into();
+        assert_eq!(raw.len(), 24, "expected 6 endpoints x 4 meter values");
+
+        let find = |endpoint: u8, value: u32| {
+            let topic = format!("zwave/Passage/Powerboard/50/{endpoint}/value/{value}");
+            raw.iter()
+                .find(|rm| rm.mqtt_topic == topic)
+                .unwrap_or_else(|| panic!("no entry for endpoint {endpoint}, value {value}"))
+        };
+
+        let rm = find(3, 65537);
+        assert_eq!(rm.metric_type, RawMetricType::ZwaveF64);
+        assert_eq!(rm.influx_topic, "zwave/Passage/Powerboard/50/3/value/65537");
+    }
+
+    /// A `zwave_switch` entry without an `endpoints` list must keep the
+    /// legacy single-outlet behaviour: four metrics on the root endpoint.
+    #[test]
+    fn test_zwave_switch_defaults_to_root_endpoint() {
+        let yaml = "mqtt_topic: zwave/Kitchen/Fridge\n\
+                    influx_topic: zwave/Kitchen/Fridge\n\
+                    metric_type: zwave_switch\n";
+        let metric: ConfigMetric = serde_yaml_ng::from_str(yaml).unwrap();
+
+        let raw: Vec<RawMetric> = metric.into();
+        assert_eq!(raw.len(), 4, "expected 4 meter values on endpoint 0");
+        for value in [65537, 66049, 66561, 66817] {
+            let expected = format!("zwave/Kitchen/Fridge/50/0/value/{value}");
+            assert!(
+                raw.iter().any(|rm| rm.mqtt_topic == expected),
+                "missing legacy topic {expected}"
+            );
+        }
+        assert!(raw
+            .iter()
+            .all(|rm| rm.metric_type == RawMetricType::ZwaveF64));
     }
 }

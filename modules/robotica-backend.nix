@@ -288,6 +288,11 @@ let
     options = {
       mqtt_topic = mkOption { type = types.str; };
       influx_topic = mkOption { type = types.str; };
+      endpoints = mkOption {
+        type = types.listOf types.ints.unsigned;
+        default = [ 0 ];
+        description = "Z-Wave endpoints monitored by zwave_switch metrics: single outlets use the root endpoint (0), powerboards one per socket. Ignored by other metric types.";
+      };
       metric_type = mkOption {
         type = types.enum [
           "shelly_switch_status"
