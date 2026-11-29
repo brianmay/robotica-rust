@@ -7,59 +7,65 @@ license = "AGPL-3.0-only"
 # See more keys and their definitions at https://doc.rust-lang.org/cargo/reference/manifest.html
 
 [features]
-websockets = ["robotica-common/websockets"]
-scheduler = []
+websockets = [
+  "robotica-common/websockets",
+  "dep:arc-swap",
+  "dep:axum",
+  "dep:base64",
+  "dep:hyper",
+  "dep:openid",
+  "dep:tower",
+  "dep:tower-http",
+  "dep:tower-sessions",
+  "dep:tower-sessions-sqlx-store",
+  "dep:time",
+  "dep:url",
+]
+scheduler = ["dep:chrono-tz", "dep:evalexpr", "dep:icalendar"]
 
 [dependencies]
-bytes = "1.10.1"
 rumqttc = "0.25.0"
 rustls-native-certs = "0.8.1"
 tokio = { version = "1.46.1", features = ["full"] }
 serde = { version = "1.0.227", features = ["derive"] }
 serde_json = "1.0.145"
 serde_yaml_ng = "0.10.0"
-anyhow = "1.0.100"
 reqwest = { version = "0.13.0", features = ["json", "query"] }
 # serde_path_to_error = "0.1.11"
 gethostname = "1.1.0"
 thiserror = "2.0.16"
 chrono = "0.4.42"
-evalexpr = { version = "14.0.0", features = ["serde"] }
-regex = "1.11.3"
+evalexpr = { version = "14.0.0", features = ["serde"], optional = true }
 tracing = "0.1.41"
 robotica-common = { path = "../robotica-common" }
 robotica-macro = { path = "../robotica-macro" }
 lifx-core = "0.4.0"
 async-trait = "0.1.89"
-icalendar = { version = "0.17", features = ["parser", "chrono-tz", "recurrence"] }
-chrono-tz = "0.10"
+icalendar = { version = "0.17", features = ["parser", "chrono-tz", "recurrence"], optional = true }
+chrono-tz = { version = "0.10", optional = true }
 
-# http server
-axum-core = "0.5.2"
-axum = { version = "0.8.4", features = ["ws", "macros"] }
-openid = "0.25.0"
-maud = { version = "0.27.0", features = ["axum"] }
-base64 = "0.23.0"
-url = "2.5.7"
+# http server (websockets feature)
+axum = { version = "0.8.4", features = ["ws", "macros"], optional = true }
+openid = { version = "0.25.0", optional = true }
+base64 = { version = "0.23.0", optional = true }
+url = { version = "2.5.7", optional = true }
 futures = "0.3.31"
-tower = { version = "0.5.2", features = ["util"] }
-tower-http = { version = "0.7.0", features = ["fs", "trace"] }
-tower-sessions = { version = "0.15.0" }
+tower = { version = "0.5.2", features = ["util"], optional = true }
+tower-http = { version = "0.7.0", features = ["fs", "trace"], optional = true }
+tower-sessions = { version = "0.15.0", optional = true }
 # Workaround: crates.io version not updated for tower-sessions 0.15.0
 # See: https://github.com/maxcountryman/tower-sessions-stores/issues/72
 # Pinned to update-sqlx-to-0-9-0 branch for sqlx 0.9 compatibility
 # See: https://github.com/maxcountryman/tower-sessions-stores/pull/91
-tower-sessions-sqlx-store = { version = "0.15.0", features = ["postgres"], git = "https://github.com/maxcountryman/tower-sessions-stores", rev = "4b788d504f56363fce275e20ca4131f639b5d148" }
-arc-swap = "1.7.1"
-hyper = "1.8.1"
-time = "0.3.44"
+tower-sessions-sqlx-store = { version = "0.15.0", features = ["postgres"], optional = true, git = "https://github.com/maxcountryman/tower-sessions-stores", rev = "4b788d504f56363fce275e20ca4131f639b5d148" }
+arc-swap = { version = "1.7.1", optional = true }
+hyper = { version = "1.8.1", optional = true }
+time = { version = "0.3.44", optional = true }
 sqlx = { version = "0.9.0", features = ["migrate", "postgres", "runtime-tokio", "chrono", "sqlx-toml"] }
 geozero = { version = "0.15.0", features = ["with-wkb"] }
 geo = { version = "0.33.0", features = ["serde", "use-serde"] }
 tap = "1.0.1"
-rstest = "0.29.0"
 opentelemetry = { version = "0.33.0", features = ["metrics"] }
-opentelemetry-semantic-conventions = { version = "0.33.0", features = ["semconv_experimental"] }
 
 [dev-dependencies]
 env_logger = "0.11.8"

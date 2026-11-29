@@ -83,63 +83,42 @@ pub fn from_str<T: TimeZone>(
         .saturating_add(10)
         .clamp(1000, 10000);
 
-    for component in calendar.iter() {
-        if let icalendar::CalendarComponent::Event(event) = component {
-            if event.property_value("RECURRENCE-ID").is_some() {
-                continue;
+    // Iterate events paired with the calendar's X-WR-TIMEZONE so that
+    // DATE-only (all-day) DTSTART values are anchored to the calendar's
+    // timezone; otherwise the rrule crate treats them as process-local
+    // time, which makes the expansion depend on the host timezone.
+    for event in calendar.calendar_events() {
+        if event.property_value("RECURRENCE-ID").is_some() {
+            continue;
+        }
+
+        let event_start_opt = event.get_start();
+        let event_end_opt = event.get_end();
+
+        let (duration, entry_start_dt, is_all_day) = match (event_start_opt, event_end_opt) {
+            (Some(DatePerhapsTime::DateTime(s)), Some(DatePerhapsTime::DateTime(e))) => {
+                let s_utc = calendar_datetime_to_utc(&s).unwrap_or(start_dt_utc);
+                let e_utc = calendar_datetime_to_utc(&e)
+                    .unwrap_or_else(|| start_dt_utc + Duration::hours(1));
+                (e_utc - s_utc, Some(DatePerhapsTime::DateTime(s)), false)
             }
+            (Some(DatePerhapsTime::Date(s)), Some(DatePerhapsTime::Date(e))) => {
+                let dur = Duration::days((e - s).num_days());
+                (dur, Some(DatePerhapsTime::Date(s)), true)
+            }
+            _ => (Duration::hours(1), None, false),
+        };
 
-            let event_start_opt = event.get_start();
-            let event_end_opt = event.get_end();
+        if let Ok(rrule_set) = event.get_recurrence() {
+            let result = rrule_set.all(rrule_limit);
 
-            let (duration, entry_start_dt, is_all_day) = match (event_start_opt, event_end_opt) {
-                (Some(DatePerhapsTime::DateTime(s)), Some(DatePerhapsTime::DateTime(e))) => {
-                    let s_utc = calendar_datetime_to_utc(&s).unwrap_or(start_dt_utc);
-                    let e_utc = calendar_datetime_to_utc(&e)
-                        .unwrap_or_else(|| start_dt_utc + Duration::hours(1));
-                    (e_utc - s_utc, Some(DatePerhapsTime::DateTime(s)), false)
-                }
-                (Some(DatePerhapsTime::Date(s)), Some(DatePerhapsTime::Date(e))) => {
-                    let dur = Duration::days((e - s).num_days());
-                    (dur, Some(DatePerhapsTime::Date(s)), true)
-                }
-                _ => (Duration::hours(1), None, false),
-            };
-
-            if let Ok(rrule_set) = event.get_recurrence() {
-                let result = rrule_set.all(rrule_limit);
-
-                for occurrence in result.dates {
-                    if is_all_day {
-                        let occ_date = occurrence.date_naive();
-                        if occ_date < start || occ_date > stop {
-                            continue;
-                        }
-                        let occurrence_utc = occurrence.with_timezone(&Utc);
-                        let occurrence_end = occurrence_utc + duration;
-
-                        let summary = event.get_summary().map_or_default(ToString::to_string);
-                        let description = event.get_description().map(ToString::to_string);
-                        let location = event.get_location().map(ToString::to_string);
-                        let uid = event.get_uid().map_or_default(ToString::to_string);
-                        let status = event.get_status().map(|s| format!("{s:?}"));
-
-                        entries.push(CalendarEntry {
-                            summary,
-                            description,
-                            location,
-                            uid,
-                            status,
-                            is_all_day,
-                            start: occurrence_utc,
-                            end: occurrence_end,
-                        });
+            for occurrence in result.dates {
+                if is_all_day {
+                    let occ_date = occurrence.date_naive();
+                    if occ_date < start || occ_date > stop {
                         continue;
                     }
                     let occurrence_utc = occurrence.with_timezone(&Utc);
-                    if occurrence_utc < start_dt_utc || occurrence_utc >= stop_dt_utc {
-                        continue;
-                    }
                     let occurrence_end = occurrence_utc + duration;
 
                     let summary = event.get_summary().map_or_default(ToString::to_string);
@@ -158,42 +137,63 @@ pub fn from_str<T: TimeZone>(
                         start: occurrence_utc,
                         end: occurrence_end,
                     });
+                    continue;
                 }
-            } else if let Some(s) = entry_start_dt {
-                let s_utc = match s {
-                    DatePerhapsTime::DateTime(dt) => {
-                        calendar_datetime_to_utc(&dt).unwrap_or(start_dt_utc)
-                    }
-                    DatePerhapsTime::Date(date) => {
-                        naive_date_to_datetime(date, tz).with_timezone(&Utc)
-                    }
-                };
-                let event_start_date = s_utc.date_naive();
-                let event_end_date = (s_utc + duration).date_naive();
-                let in_range = if is_all_day {
-                    event_start_date <= stop && event_end_date >= start
-                } else {
-                    s_utc >= start_dt_utc && s_utc < stop_dt_utc
-                };
-                if in_range {
-                    let e = s_utc + duration;
-                    let summary = event.get_summary().map_or_default(ToString::to_string);
-                    let description = event.get_description().map(ToString::to_string);
-                    let location = event.get_location().map(ToString::to_string);
-                    let uid = event.get_uid().map_or_default(ToString::to_string);
-                    let status = event.get_status().map(|s| format!("{s:?}"));
+                let occurrence_utc = occurrence.with_timezone(&Utc);
+                if occurrence_utc < start_dt_utc || occurrence_utc >= stop_dt_utc {
+                    continue;
+                }
+                let occurrence_end = occurrence_utc + duration;
 
-                    entries.push(CalendarEntry {
-                        summary,
-                        description,
-                        location,
-                        uid,
-                        status,
-                        is_all_day,
-                        start: s_utc,
-                        end: e,
-                    });
+                let summary = event.get_summary().map_or_default(ToString::to_string);
+                let description = event.get_description().map(ToString::to_string);
+                let location = event.get_location().map(ToString::to_string);
+                let uid = event.get_uid().map_or_default(ToString::to_string);
+                let status = event.get_status().map(|s| format!("{s:?}"));
+
+                entries.push(CalendarEntry {
+                    summary,
+                    description,
+                    location,
+                    uid,
+                    status,
+                    is_all_day,
+                    start: occurrence_utc,
+                    end: occurrence_end,
+                });
+            }
+        } else if let Some(s) = entry_start_dt {
+            let s_utc = match s {
+                DatePerhapsTime::DateTime(dt) => {
+                    calendar_datetime_to_utc(&dt).unwrap_or(start_dt_utc)
                 }
+                DatePerhapsTime::Date(date) => naive_date_to_datetime(date, tz).with_timezone(&Utc),
+            };
+            let event_start_date = s_utc.date_naive();
+            let event_end_date = (s_utc + duration).date_naive();
+            let in_range = if is_all_day {
+                event_start_date <= stop && event_end_date >= start
+            } else {
+                s_utc >= start_dt_utc && s_utc < stop_dt_utc
+            };
+            if in_range {
+                let e = s_utc + duration;
+                let summary = event.get_summary().map_or_default(ToString::to_string);
+                let description = event.get_description().map(ToString::to_string);
+                let location = event.get_location().map(ToString::to_string);
+                let uid = event.get_uid().map_or_default(ToString::to_string);
+                let status = event.get_status().map(|s| format!("{s:?}"));
+
+                entries.push(CalendarEntry {
+                    summary,
+                    description,
+                    location,
+                    uid,
+                    status,
+                    is_all_day,
+                    start: s_utc,
+                    end: e,
+                });
             }
         }
     }

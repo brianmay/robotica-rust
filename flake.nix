@@ -401,11 +401,15 @@
 
           robotica-tokio = cargoCheck "robotica-tokio" {
             buildInputs = with pkgs; [ openssl protobuf ];
-            # The #[sqlx::test] integration tests in src/database/ need a
-            # live PostgreSQL database and DATABASE_URL, which is provided
-            # by the devenv shell but not by the build sandbox. End-to-end
-            # database behaviour is covered by the test_robotica_backend
-            # NixOS test.
+            # Build with both features so services/http and the scheduling
+            # engine are clippy linted and tested here; otherwise they are
+            # only compiled as an unlinted dependency of robotica-backend.
+            cargoExtraArgs = "-p robotica-tokio --features websockets,scheduler";
+            # The tests in src/database/ (the #[sqlx::test] cases and the
+            # zones doctests) need a live PostgreSQL database and
+            # DATABASE_URL, which is provided by the devenv shell but not
+            # by the build sandbox. End-to-end database behaviour is
+            # covered by the test_robotica_backend NixOS test.
             cargoTestExtraArgs = "-- --skip database::";
           };
 
