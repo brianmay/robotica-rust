@@ -98,6 +98,31 @@ impl Message {
             audience: audience.into(),
         }
     }
+
+    /// Decide if we should play this message
+    #[must_use]
+    pub fn should_play(&self, now: chrono::DateTime<chrono::Local>, enabled: bool) -> bool {
+        use chrono::Timelike;
+        use tracing::info;
+        let day_hour = matches!(now.hour(), 8..=21);
+
+        let priority = self.priority;
+        #[allow(clippy::match_same_arms)]
+        let result = match (priority, day_hour, enabled) {
+            (MessagePriority::Emergency, _, _) => true,
+            (MessagePriority::Error, _, _) => true,
+            (MessagePriority::Important, _, true) => true,
+            (MessagePriority::Important, _, false) => false,
+            (MessagePriority::Info, true, true) => true,
+            (MessagePriority::Info, _, _) => false,
+        };
+
+        info!(
+            "Deciding whether to play message with priority {} at time {} with enabled {}: {}",
+            priority, now, enabled, result
+        );
+        result
+    }
 }
 
 impl Display for Message {

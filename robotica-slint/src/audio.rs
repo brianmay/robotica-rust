@@ -9,13 +9,12 @@ use std::{
 use robotica_common::{
     mqtt::{Json, QoS, Retain},
     robotica::{
-        audio::{AudioCommand, Message, State},
+        audio::{AudioCommand, State},
         commands::Command,
         entities::{AnyId, IdWithRoom},
         lights::LightCommand,
-        message::MessagePriority,
+        message::{Message, MessagePriority},
         switch::{DeviceAction, DevicePower},
-        tasks::{Payload, SubTask, Task},
     },
 };
 use robotica_tokio::{
@@ -28,7 +27,7 @@ use robotica_tokio::{
 };
 use serde::Deserialize;
 use tokio::{select, sync::mpsc};
-use tracing::{debug, error, info};
+use tracing::{error, info};
 
 use crate::{
     command::{self, ErrorKind},
@@ -166,52 +165,29 @@ async fn watch_audio(
     });
     send_state(&state, &state_tx, &power_tx);
 
-    #[allow(clippy::match_same_arms)]
     loop {
         select! {
             Ok(Json(command)) = command_s.recv() => {
-                if let Command::Audio(command) = command {
-                    state.error = None;
-                    handle_command(&tx_screen_command, &mut state, &config, &mqtt, command).await;
-                    send_state(&state, &state_tx, &power_tx);
-                    psr.save(&state).unwrap_or_else(|e| {
-                        error!("Failed to save state: {}", e);
-                    });
-                } else if let Command::Message(command) = command {
-                    let flash_lights = matches!(command.priority, MessagePriority::Emergency | MessagePriority::Important | MessagePriority::Error);
-                    let pre_tasks = if flash_lights {
-                        vec![SubTask{
-                            title: "Flash lights".to_string(),
-                            target: "light".to_string(),
-                            payload: Payload::Command(Command::Light(LightCommand::Flash)),
-                            qos: QoS::ExactlyOnce,
-                            retain: Retain::NoRetain,
-                        }]
-                    } else {
-                        vec![]
-                    };
-                    let command = AudioCommand {
-                        pre_tasks: Some(pre_tasks),
-                        post_tasks: None,
-                        message: Some(Message {
-                            title: command.title,
-                            body: command.body,
-                            priority: command.priority,
-                        }),
-                        music: None,
-                        volume: None,
-                    };
-                    state.error = None;
-                    handle_command(&tx_screen_command, &mut state, &config, &mqtt, command).await;
-                    send_state(&state, &state_tx, &power_tx);
-                    psr.save(&state).unwrap_or_else(|e| {
-                        error!("Failed to save state: {}", e);
-                    });
-                } else {
-                    error!("Got unexpected audio command: {command:?}");
-                    state.error = Some(format!("Unexpected command: {command:?}"));
-                    state.play_list = None;
+                match command {
+                    Command::Audio(command) => {
+                        state.error = None;
+                        handle_audio_command(&mut state, &config, command).await;
+                    }
+                    Command::Message(message) => {
+                        state.error = None;
+                        handle_message(&tx_screen_command, &mut state, &config, &mqtt, &message)
+                            .await;
+                    }
+                    command => {
+                        error!("Got unexpected audio command: {command:?}");
+                        state.error = Some(format!("Unexpected command: {command:?}"));
+                        state.play_list = None;
+                    }
                 }
+                send_state(&state, &state_tx, &power_tx);
+                psr.save(&state).unwrap_or_else(|e| {
+                    error!("Failed to save state: {}", e);
+                });
             }
             Ok(me) = messages_enabled_s.recv() => {
                 match me {
@@ -221,15 +197,15 @@ async fn watch_audio(
                             DeviceAction::TurnOn => true,
                             DeviceAction::TurnOff => false,
                         };
-                        send_state(&state, &state_tx, &power_tx);
-                        psr.save(&state).unwrap_or_else(|e| {
-                            error!("Failed to save state: {}", e);
-                        });
                     },
                     _ => {
                         error!("Invalid messages_enabled command, expected switch, got {:?}", me);
                     }
                 }
+                send_state(&state, &state_tx, &power_tx);
+                psr.save(&state).unwrap_or_else(|e| {
+                    error!("Failed to save state: {}", e);
+                });
             }
             else => break,
         }
@@ -262,20 +238,7 @@ fn send_state(
     power_tx.try_send(status);
 }
 
-fn send_task(mqtt: &MqttTx, task: &Task) {
-    for message in task.get_mqtt_messages() {
-        debug!("Sending task {message:?}");
-        mqtt.try_send(message);
-    }
-}
-
-async fn handle_command(
-    tx_screen_command: &mpsc::Sender<ScreenCommand>,
-    state: &mut State,
-    config: &Arc<LoadedConfig>,
-    mqtt: &MqttTx,
-    command: AudioCommand,
-) {
+async fn handle_audio_command(state: &mut State, config: &LoadedConfig, command: AudioCommand) {
     let music_volume = command.volume.as_ref().and_then(|v| v.music);
     let message_volume = command.volume.as_ref().and_then(|v| v.message);
 
@@ -291,7 +254,7 @@ async fn handle_command(
         state.play_list.clone_from(&music.play_list);
     }
 
-    process_command(tx_screen_command, state, command, config, mqtt)
+    process_audio_command(state, config, command)
         .await
         .unwrap_or_else(|e| {
             state.error = Some(e);
@@ -299,154 +262,117 @@ async fn handle_command(
         });
 }
 
-enum Action<'a> {
-    Display(&'a Message, &'a mpsc::Sender<ScreenCommand>),
-    PreSay(&'a Message),
-    Say(&'a Message),
-    Play(&'a String),
-    Tasks(&'a Vec<SubTask>),
-    Stop,
-}
+async fn process_audio_command(
+    state: &mut State,
+    config: &LoadedConfig,
+    command: AudioCommand,
+) -> Result<(), String> {
+    info!("Processing command: {:?}", command);
 
-impl Action<'_> {
-    async fn execute(
-        self,
-        state: &State,
-        config: &LoadedConfig,
-        mqtt: &MqttTx,
-    ) -> Result<(), String> {
-        match self {
-            Self::Display(msg, tx) => {
-                info!("Displaying message: {}", msg.title);
-                tx.try_send(ScreenCommand::Message(msg.clone()))
-                    .unwrap_or_else(|err| {
-                        error!("Failed to send message to screen: {err}");
-                    });
-            }
-            Self::PreSay(msg) => {
-                info!("Pre-saying message: {}", msg.body);
-                pre_say(msg, &config.programs).await?;
-            }
-            Self::Say(msg) => {
-                info!("Saying message: {}", msg.body);
-                set_volume(state.volume.message, &config.programs).await?;
-                say(msg, &config.programs).await?;
-            }
-            Self::Play(play_list) => {
-                info!("Playing music: {play_list}");
-                set_volume(state.volume.music, &config.programs).await?;
-                play_music(play_list, &config.programs).await?;
-            }
-            Self::Stop => {
-                info!("Stopping music");
-                stop_music(&config.programs).await?;
-            }
-            Self::Tasks(tasks) => {
-                info!("Executing {} tasks", tasks.len());
-                for task in tasks {
-                    let task = task.clone().to_task(&config.targets);
-                    send_task(mqtt, &task);
-                }
-            }
-        }
-        Ok(())
-    }
-}
-
-fn get_actions_for_command<'a>(
-    command: &'a AudioCommand,
-    tx_screen_command: &'a mpsc::Sender<ScreenCommand>,
-    state: &State,
-) -> (Vec<Action<'a>>, bool) {
-    let mut actions = Vec::new();
-    let mut should_stop_music = false;
-
-    let msg = command.message.as_ref().and_then(|msg| {
-        let now = chrono::Local::now();
-        if msg.should_play(now, state.messages_enabled) {
-            Some(msg)
-        } else {
-            None
-        }
-    });
-
-    if let Some(message) = &msg {
-        actions.push(Action::PreSay(message));
-    }
-
-    if let Some(message) = &command.message {
-        actions.push(Action::Display(message, tx_screen_command));
-    }
-
-    if let Some(tasks) = &command.pre_tasks {
-        actions.push(Action::Tasks(tasks));
-    }
-
-    if let Some(msg) = &msg {
-        actions.push(Action::Say(msg));
-        should_stop_music = true;
-    }
+    // A volume failure is recorded in the state, but doesn't stop the
+    // music actions from running.
+    set_volume(state.volume.music, &config.programs)
+        .await
+        .unwrap_or_else(|e| {
+            state.error = Some(e);
+            state.play_list = None;
+        });
 
     if let Some(music) = &command.music {
         if let Some(play_list) = &music.play_list {
-            actions.push(Action::Play(play_list));
+            play_music(play_list, &config.programs).await?;
         }
 
         if music.stop == Some(true) {
-            actions.push(Action::Stop);
-        }
-    }
-
-    if let Some(tasks) = &command.post_tasks {
-        actions.push(Action::Tasks(tasks));
-    }
-
-    (actions, should_stop_music)
-}
-
-async fn process_command(
-    tx_screen_command: &mpsc::Sender<ScreenCommand>,
-    state: &mut State,
-    command: AudioCommand,
-    config: &LoadedConfig,
-    mqtt: &MqttTx,
-) -> Result<(), String> {
-    info!("Processing command: {:?}", command);
-    let (actions, should_stop_music) = get_actions_for_command(&command, tx_screen_command, state);
-
-    if should_stop_music {
-        info!("Executing command with stopping music");
-        let play_action = actions
-            .iter()
-            .any(|a| matches!(a, Action::Play(..) | Action::Stop));
-
-        let paused = is_music_paused(&config.programs).await?;
-
-        for action in actions {
-            action.execute(state, config, mqtt).await?;
-        }
-
-        if paused && !play_action {
-            set_volume(state.volume.music, &config.programs).await?;
-            music_resume(&config.programs).await?;
-        } else if !paused && !play_action {
-            set_volume(state.volume.music, &config.programs).await?;
-        }
-    } else {
-        info!("Executing command without stopping music");
-        set_volume(state.volume.music, &config.programs)
-            .await
-            .unwrap_or_else(|e| {
-                state.error = Some(e);
-                state.play_list = None;
-            });
-
-        for action in actions {
-            action.execute(state, config, mqtt).await?;
+            stop_music(&config.programs).await?;
         }
     }
 
     Ok(())
+}
+
+async fn handle_message(
+    tx_screen_command: &mpsc::Sender<ScreenCommand>,
+    state: &mut State,
+    config: &LoadedConfig,
+    mqtt: &MqttTx,
+    message: &Message,
+) {
+    process_message(tx_screen_command, state, config, mqtt, message)
+        .await
+        .unwrap_or_else(|e| {
+            state.error = Some(e);
+            state.play_list = None;
+        });
+}
+
+async fn process_message(
+    tx_screen_command: &mpsc::Sender<ScreenCommand>,
+    state: &State,
+    config: &LoadedConfig,
+    mqtt: &MqttTx,
+    message: &Message,
+) -> Result<(), String> {
+    info!("Processing message: {:?}", message);
+
+    let should_say = message.should_play(chrono::Local::now(), state.messages_enabled);
+
+    // Pause the music while we speak, resuming it afterwards.
+    let music_was_playing = if should_say {
+        is_music_paused(&config.programs).await?
+    } else {
+        false
+    };
+
+    if should_say {
+        pre_say(message, &config.programs).await?;
+    }
+
+    // Display the message on the screen, even if we won't say it.
+    tx_screen_command
+        .try_send(ScreenCommand::Message(message.clone()))
+        .unwrap_or_else(|err| {
+            error!("Failed to send message to screen: {err}");
+        });
+
+    if should_flash_lights(message) {
+        flash_the_lights(config, mqtt);
+    }
+
+    if should_say {
+        set_volume(state.volume.message, &config.programs).await?;
+        say(message, &config.programs).await?;
+    }
+
+    // Restore the music volume, resuming the music if we paused it.
+    set_volume(state.volume.music, &config.programs).await?;
+    if music_was_playing {
+        music_resume(&config.programs).await?;
+    }
+
+    Ok(())
+}
+
+const fn should_flash_lights(message: &Message) -> bool {
+    matches!(
+        message.priority,
+        MessagePriority::Emergency | MessagePriority::Important | MessagePriority::Error
+    )
+}
+
+fn flash_the_lights(config: &LoadedConfig, mqtt: &MqttTx) {
+    let Some(target) = config.targets.get("light") else {
+        error!("Target \"light\" not found");
+        return;
+    };
+
+    let topic = target.get_command_topic("");
+    mqtt.try_serialize_send(
+        &topic,
+        &Json(Command::Light(LightCommand::Flash)),
+        Retain::NoRetain,
+        QoS::ExactlyOnce,
+    );
 }
 
 async fn set_volume(volume: u8, programs: &LoadedProgramsConfig) -> Result<(), String> {

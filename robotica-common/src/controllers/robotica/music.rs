@@ -142,9 +142,6 @@ impl ControllerTrait for Controller {
         };
 
         let audio_command = AudioCommand {
-            pre_tasks: None,
-            post_tasks: None,
-            message: None,
             music: Some(command),
             volume: None,
         };

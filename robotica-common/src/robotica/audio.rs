@@ -4,10 +4,6 @@ use std::fmt::{Display, Formatter};
 
 use serde::{Deserialize, Serialize};
 
-use super::message::MessagePriority;
-
-use super::tasks::SubTask;
-
 /// The current volume levels
 #[derive(Serialize, Deserialize, Clone, Debug, Eq, PartialEq)]
 pub struct VolumeState {
@@ -59,44 +55,18 @@ pub struct VolumeCommand {
     pub message: Option<u8>,
 }
 
-/// A message to send
-///
-/// This is different from `message::Message` in that it is used in an audio command only.
-#[derive(Debug, Clone, Serialize, Deserialize, PartialEq, Eq)]
-pub struct Message {
-    /// The title of the message.
-    pub title: String,
-
-    /// The message to send.
-    pub body: String,
-
-    /// The priority of this command.
-    #[serde(default)]
-    pub priority: MessagePriority,
-}
-
 /// An audio command
 #[derive(Debug, Clone, Serialize, Deserialize, PartialEq, Eq)]
 pub struct AudioCommand {
-    /// The message to send.
-    pub message: Option<Message>,
-
     /// The music to play.
     pub music: Option<MusicCommand>,
 
     /// The volume to set.
     pub volume: Option<VolumeCommand>,
-
-    /// Pre tasks to execute before playing the message.
-    pub pre_tasks: Option<Vec<SubTask>>,
-
-    /// Post tasks to execute after playing the message.
-    pub post_tasks: Option<Vec<SubTask>>,
 }
 
 impl Display for AudioCommand {
     fn fmt(&self, f: &mut Formatter<'_>) -> std::fmt::Result {
-        let message = self.message.as_ref();
         let music = &self.music;
         let play_list = music.as_ref().and_then(|music| music.play_list.as_ref());
         let music_stop = music.as_ref().and_then(|music| music.stop);
@@ -106,9 +76,6 @@ impl Display for AudioCommand {
         let mut results = vec![];
         if let Some(volume) = message_volume {
             results.push(format!("set message volume {volume}"));
-        }
-        if let Some(message) = message {
-            results.push(format!("say \"{}\"", message.body));
         }
         if let Some(music_stop) = music_stop {
             if music_stop {
@@ -126,32 +93,5 @@ impl Display for AudioCommand {
         } else {
             write!(f, "{results}", results = results.join(", "))
         }
-    }
-}
-
-impl Message {
-    /// Decide if we should play this message
-    #[must_use]
-    pub fn should_play(&self, now: chrono::DateTime<chrono::Local>, enabled: bool) -> bool {
-        use chrono::Timelike;
-        use tracing::info;
-        let day_hour = matches!(now.hour(), 8..=21);
-
-        let priority = self.priority;
-        #[allow(clippy::match_same_arms)]
-        let result = match (priority, day_hour, enabled) {
-            (MessagePriority::Emergency, _, _) => true,
-            (MessagePriority::Error, _, _) => true,
-            (MessagePriority::Important, _, true) => true,
-            (MessagePriority::Important, _, false) => false,
-            (MessagePriority::Info, true, true) => true,
-            (MessagePriority::Info, _, _) => false,
-        };
-
-        info!(
-            "Deciding whether to play message with priority {} at time {} with enabled {}: {}",
-            priority, now, enabled, result
-        );
-        result
     }
 }

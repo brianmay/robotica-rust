@@ -34,7 +34,7 @@ use robotica_common::{
 use robotica_common::{
     controllers::{ConfigTrait, ControllerTrait, DisplayState},
     mqtt::Json,
-    robotica::audio::Message,
+    robotica::message::Message,
     scheduler::{Sequence, Tags},
 };
 use robotica_tokio::{
