@@ -393,13 +393,48 @@ async fn play_message(
     let play_list_at_start = state.play_list.clone();
     let should_say = message.should_play(chrono::Local::now(), state.messages_enabled);
 
-    // Pause the music while we speak, resuming it afterwards.
+    // Pause the music while we speak. From here on, whatever goes
+    // wrong, we are responsible for restoring the music.
     let music_was_playing = if should_say {
         pause_music_if_playing(&config.programs).await?
     } else {
         false
     };
 
+    let say_result = say_message(
+        message,
+        should_say,
+        state.volume.message,
+        config,
+        mqtt,
+        tx_screen_command,
+    )
+    .await;
+
+    // Restore the music even if saying the message failed.
+    let restore_result =
+        restore_music(state_rx, config, play_list_at_start, music_was_playing).await;
+
+    match (say_result, restore_result) {
+        (Ok(()), Ok(())) => Ok(()),
+        (Err(say_err), Ok(())) => Err(say_err),
+        (Ok(()), Err(restore_err)) => Err(restore_err),
+        (Err(say_err), Err(restore_err)) => Err(format!("{say_err}; {restore_err}")),
+    }
+}
+
+/// Say a message over the speakers and show it on the screen.
+///
+/// This is the part of playing a message that runs while the music is
+/// paused; if it fails, the caller still restores the music.
+async fn say_message(
+    message: &Message,
+    should_say: bool,
+    message_volume: u8,
+    config: &LoadedConfig,
+    mqtt: &MqttTx,
+    tx_screen_command: &mpsc::Sender<ScreenCommand>,
+) -> Result<(), String> {
     if should_say {
         pre_say(message, &config.programs).await?;
     }
@@ -416,12 +451,22 @@ async fn play_message(
     }
 
     if should_say {
-        set_volume(state.volume.message, &config.programs).await?;
+        set_volume(message_volume, &config.programs).await?;
         say(message, &config.programs).await?;
     }
 
-    // Restore the music volume and make the music match the state: an
-    // audio command may have changed it while we were speaking.
+    Ok(())
+}
+
+/// Restore the music after a message has played: set the music volume
+/// and make the music match the state, which an audio command may have
+/// changed while the message was playing.
+async fn restore_music(
+    state_rx: &stateful::Receiver<State>,
+    config: &LoadedConfig,
+    play_list_at_start: Option<String>,
+    music_was_playing: bool,
+) -> Result<(), String> {
     let state = get_state(state_rx).await;
     set_volume(state.volume.music, &config.programs).await?;
     if state.play_list != play_list_at_start {
