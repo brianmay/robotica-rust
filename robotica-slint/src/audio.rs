@@ -3,7 +3,10 @@
 use std::{
     collections::HashMap,
     path::{Path, PathBuf},
-    sync::Arc,
+    sync::{
+        atomic::{AtomicBool, Ordering},
+        Arc,
+    },
 };
 
 use robotica_common::{
@@ -119,7 +122,9 @@ pub fn run(
     let state = psr.load().unwrap_or_default();
 
     let (state_tx, state_rx) = stateful::create_pipe("audio_state");
-    state_rx.send_to_mqtt_json(&mqtt, audio_state_topic, &mqtt::SendOptions::default());
+    state_rx
+        .clone()
+        .send_to_mqtt_json(&mqtt, audio_state_topic, &mqtt::SendOptions::default());
 
     let (power_tx, power_rx) = stateful::create_pipe("audio_messages_enabled");
     power_rx.send_to_mqtt_string(
@@ -127,6 +132,28 @@ pub fn run(
         messages_enabled_state_topic,
         &mqtt::SendOptions::default(),
     );
+
+    let (message_tx, message_rx) = mpsc::channel(MESSAGE_QUEUE_SIZE);
+    let (message_error_tx, message_error_rx) = mpsc::channel(MESSAGE_QUEUE_SIZE);
+
+    let player_config = config.clone();
+    let message_playing = Arc::new(AtomicBool::new(false));
+    let player_message_playing = message_playing.clone();
+
+    // Messages are played by a separate task so that saying a message
+    // doesn't block music and volume state changes.
+    spawn(async move {
+        play_messages(
+            message_rx,
+            state_rx,
+            player_config,
+            mqtt,
+            tx_screen_command,
+            player_message_playing,
+            message_error_tx,
+        )
+        .await;
+    });
 
     spawn(async move {
         watch_audio(
@@ -136,13 +163,17 @@ pub fn run(
             config,
             state_tx,
             power_tx,
-            tx_screen_command,
-            mqtt,
+            message_tx,
+            message_playing,
+            message_error_rx,
             psr,
         )
         .await;
     });
 }
+
+/// How many messages can be waiting to be played.
+const MESSAGE_QUEUE_SIZE: usize = 10;
 
 #[allow(clippy::too_many_arguments)]
 async fn watch_audio(
@@ -152,8 +183,9 @@ async fn watch_audio(
     config: Arc<LoadedConfig>,
     state_tx: stateful::Sender<State>,
     power_tx: stateful::Sender<DevicePower>,
-    tx_screen_command: mpsc::Sender<ScreenCommand>,
-    mqtt: MqttTx,
+    message_tx: mpsc::Sender<Message>,
+    message_playing: Arc<AtomicBool>,
+    mut message_error_rx: mpsc::Receiver<String>,
     psr: robotica_tokio::services::persistent_state::PersistentStateRow<State>,
 ) {
     let mut command_s = command_rx.subscribe().await;
@@ -171,12 +203,15 @@ async fn watch_audio(
                 match command {
                     Command::Audio(command) => {
                         state.error = None;
-                        handle_audio_command(&mut state, &config, command).await;
-                    }
-                    Command::Message(message) => {
-                        state.error = None;
-                        handle_message(&tx_screen_command, &mut state, &config, &mqtt, &message)
+                        handle_audio_command(&mut state, &config, &message_playing, command)
                             .await;
+                    }
+                    // Queue the message for the player task, so that saying
+                    // it doesn't block music and volume state changes.
+                    Command::Message(message) => {
+                        message_tx.try_send(message).unwrap_or_else(|err| {
+                            error!("Failed to queue message for playback: {err}");
+                        });
                     }
                     command => {
                         error!("Got unexpected audio command: {command:?}");
@@ -202,6 +237,15 @@ async fn watch_audio(
                         error!("Invalid messages_enabled command, expected switch, got {:?}", me);
                     }
                 }
+                send_state(&state, &state_tx, &power_tx);
+                psr.save(&state).unwrap_or_else(|e| {
+                    error!("Failed to save state: {}", e);
+                });
+            }
+            // Playing a message failed; record the error in the state.
+            Some(e) = message_error_rx.recv() => {
+                state.error = Some(e);
+                state.play_list = None;
                 send_state(&state, &state_tx, &power_tx);
                 psr.save(&state).unwrap_or_else(|e| {
                     error!("Failed to save state: {}", e);
@@ -238,7 +282,14 @@ fn send_state(
     power_tx.try_send(status);
 }
 
-async fn handle_audio_command(state: &mut State, config: &LoadedConfig, command: AudioCommand) {
+async fn handle_audio_command(
+    state: &mut State,
+    config: &LoadedConfig,
+    message_playing: &AtomicBool,
+    command: AudioCommand,
+) {
+    // Update the state from the command immediately, so the UI
+    // reflects the new state even while a message is playing.
     let music_volume = command.volume.as_ref().and_then(|v| v.music);
     let message_volume = command.volume.as_ref().and_then(|v| v.message);
 
@@ -252,6 +303,14 @@ async fn handle_audio_command(state: &mut State, config: &LoadedConfig, command:
 
     if let Some(music) = &command.music {
         state.play_list.clone_from(&music.play_list);
+    }
+
+    if message_playing.load(Ordering::SeqCst) {
+        // Running the music actions now would interfere with the
+        // message. The player task makes the music match the state
+        // when the message finishes.
+        info!("Deferring audio command while a message is playing: {command:?}");
+        return;
     }
 
     process_audio_command(state, config, command)
@@ -291,35 +350,52 @@ async fn process_audio_command(
     Ok(())
 }
 
-async fn handle_message(
-    tx_screen_command: &mpsc::Sender<ScreenCommand>,
-    state: &mut State,
-    config: &LoadedConfig,
-    mqtt: &MqttTx,
-    message: &Message,
+/// Play each message from the queue, one at a time.
+///
+/// While a message is playing, `message_playing` is set, telling the
+/// state loop to defer the music actions of audio commands so they
+/// don't interfere with the message.
+async fn play_messages(
+    mut message_rx: mpsc::Receiver<Message>,
+    state_rx: stateful::Receiver<State>,
+    config: Arc<LoadedConfig>,
+    mqtt: MqttTx,
+    tx_screen_command: mpsc::Sender<ScreenCommand>,
+    message_playing: Arc<AtomicBool>,
+    message_error_tx: mpsc::Sender<String>,
 ) {
-    process_message(tx_screen_command, state, config, mqtt, message)
-        .await
-        .unwrap_or_else(|e| {
-            state.error = Some(e);
-            state.play_list = None;
+    while let Some(message) = message_rx.recv().await {
+        message_playing.store(true, Ordering::SeqCst);
+        let result = play_message(&message, &state_rx, &config, &mqtt, &tx_screen_command).await;
+        message_playing.store(false, Ordering::SeqCst);
+
+        result.unwrap_or_else(|e| {
+            // Report the error to the state loop so it can be
+            // recorded in the audio state.
+            message_error_tx
+                .try_send(e)
+                .unwrap_or_else(|err| error!("Failed to report message error: {err}"));
         });
+    }
 }
 
-async fn process_message(
-    tx_screen_command: &mpsc::Sender<ScreenCommand>,
-    state: &State,
+/// Play a message: say it over the speakers and show it on the screen.
+async fn play_message(
+    message: &Message,
+    state_rx: &stateful::Receiver<State>,
     config: &LoadedConfig,
     mqtt: &MqttTx,
-    message: &Message,
+    tx_screen_command: &mpsc::Sender<ScreenCommand>,
 ) -> Result<(), String> {
-    info!("Processing message: {:?}", message);
+    info!("Playing message: {:?}", message);
 
+    let state = get_state(state_rx).await;
+    let play_list_at_start = state.play_list.clone();
     let should_say = message.should_play(chrono::Local::now(), state.messages_enabled);
 
     // Pause the music while we speak, resuming it afterwards.
     let music_was_playing = if should_say {
-        is_music_paused(&config.programs).await?
+        pause_music_if_playing(&config.programs).await?
     } else {
         false
     };
@@ -344,13 +420,28 @@ async fn process_message(
         say(message, &config.programs).await?;
     }
 
-    // Restore the music volume, resuming the music if we paused it.
+    // Restore the music volume and make the music match the state: an
+    // audio command may have changed it while we were speaking.
+    let state = get_state(state_rx).await;
     set_volume(state.volume.music, &config.programs).await?;
-    if music_was_playing {
+    if state.play_list != play_list_at_start {
+        // The user changed the music while we were speaking; play what
+        // the state now asks for.
+        match &state.play_list {
+            Some(play_list) => play_music(play_list, &config.programs).await?,
+            None => stop_music(&config.programs).await?,
+        }
+    } else if music_was_playing && state.play_list.is_some() {
+        // Nothing changed; resume the music where it left off.
         music_resume(&config.programs).await?;
     }
 
     Ok(())
+}
+
+/// Get the latest audio state, or the default state if the pipe is closed.
+async fn get_state(state_rx: &stateful::Receiver<State>) -> State {
+    state_rx.get().await.unwrap_or_default()
 }
 
 const fn should_flash_lights(message: &Message) -> bool {
@@ -385,7 +476,10 @@ async fn set_volume(volume: u8, programs: &LoadedProgramsConfig) -> Result<(), S
     Ok(())
 }
 
-async fn is_music_paused(programs: &LoadedProgramsConfig) -> Result<bool, String> {
+/// Pause the music if it is playing.
+///
+/// Returns true if the music was playing (and is now paused).
+async fn pause_music_if_playing(programs: &LoadedProgramsConfig) -> Result<bool, String> {
     let cl = programs.mpc.to_line_with_arg("pause-if-playing");
     match cl.run().await {
         Ok(_output) => Ok(true),
