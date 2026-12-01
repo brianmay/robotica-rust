@@ -63,7 +63,7 @@ hyper = { version = "1.8.1", optional = true }
 time = { version = "0.3.44", optional = true }
 sqlx = { version = "0.9.0", features = ["migrate", "postgres", "runtime-tokio", "chrono", "sqlx-toml"] }
 geozero = { version = "0.15.0", features = ["with-wkb"] }
-geo = { version = "0.33.0", features = ["serde", "use-serde"] }
+geo = { version = "0.34.0", features = ["serde", "use-serde"] }
 tap = "1.0.1"
 opentelemetry = { version = "0.33.0", features = ["metrics"] }
 
