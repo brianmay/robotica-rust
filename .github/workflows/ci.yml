@@ -19,7 +19,8 @@ jobs:
         # cache-nix-action can only merge the store database schema of the
         # Nix shipped with installer v3.24.5; v3.25.0 installs a Nix with
         # one more ValidPaths column. Drop the pin when cache-nix-action
-        # supports the newer schema.
+        # supports the newer schema:
+        # https://github.com/nix-community/cache-nix-action/issues/372
         source-tag: v3.24.5
     - name: Identify Nix store database schema
       id: nix-schema
