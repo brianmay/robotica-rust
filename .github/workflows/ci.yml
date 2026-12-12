@@ -16,6 +16,11 @@ jobs:
     - uses: DeterminateSystems/nix-installer-action@3138316df39ed29be04236d7ffc686fa525866aa # v23
       with:
         determinate:  true
+        # cache-nix-action can only merge the store database schema of the
+        # Nix shipped with installer v3.24.5; v3.25.0 installs a Nix with
+        # one more ValidPaths column. Drop the pin when cache-nix-action
+        # supports the newer schema.
+        source-tag: v3.24.5
     - name: Identify Nix store database schema
       id: nix-schema
       run: |
