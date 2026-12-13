@@ -190,6 +190,10 @@ pub enum MqttClientError {
     /// Environment variable set but invalid.
     #[error("Environment variable {0} invalid {1}")]
     VarInvalid(String, String, ParseIntError),
+
+    /// TLS configuration error.
+    #[error("TLS configuration error: {0}")]
+    Tls(#[from] rustls::Error),
 }
 
 /// Client struct used to connect to MQTT.
@@ -283,9 +287,7 @@ pub fn run_client(
     let client_id = format!("robotica-rust-{hostname}");
 
     let root_store = get_root_store();
-    let client_config = ClientConfig::builder()
-        .with_root_certificates(root_store)
-        .with_no_client_auth();
+    let client_config = mqtt_tls_config(root_store)?;
 
     let mut mqtt_options = MqttOptions::new(client_id, config.host, config.port);
     mqtt_options.set_keep_alive(Duration::from_secs(30));
@@ -411,6 +413,16 @@ pub fn run_client(
         }
     });
     Ok(())
+}
+
+fn mqtt_tls_config(root_store: RootCertStore) -> Result<ClientConfig, rustls::Error> {
+    let provider = rustls::crypto::CryptoProvider::get_default()
+        .cloned()
+        .unwrap_or_else(|| rustls::crypto::aws_lc_rs::default_provider().into());
+    Ok(ClientConfig::builder_with_provider(provider)
+        .with_safe_default_protocol_versions()?
+        .with_root_certificates(root_store)
+        .with_no_client_auth())
 }
 
 fn get_root_store() -> RootCertStore {
@@ -759,6 +771,15 @@ impl<T: Into<String> + 'static + Send + Clone> stateless::Receiver<T> {
 mod tests {
     #![allow(clippy::unwrap_used)]
     use super::*;
+
+    #[test]
+    fn test_mqtt_tls_config() {
+        let config = mqtt_tls_config(RootCertStore::empty()).unwrap();
+        assert!(!config.crypto_provider().cipher_suites.is_empty());
+        if let Some(provider) = rustls::crypto::CryptoProvider::get_default() {
+            assert!(std::sync::Arc::ptr_eq(config.crypto_provider(), provider));
+        }
+    }
 
     #[test]
     fn test_message_to_string() {
