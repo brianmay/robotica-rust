@@ -13,7 +13,7 @@ use thiserror::Error;
 use tokio::{select, time::Instant};
 use tracing::{error, info, instrument};
 
-use crate::car;
+use crate::{car, reminders::ReminderService};
 
 use super::private::new_message;
 use super::{Config, TeslamateAuth};
@@ -164,10 +164,9 @@ async fn sleep_until(maybe_try_command: &mut Option<TryCommand>) -> Option<TryCo
     }
 }
 
-#[derive(Debug)]
 struct Errors<'a> {
     last_success: DateTime<Utc>,
-    notified: bool,
+    reminder: Option<crate::reminders::Reminder>,
     audience: &'a Audience,
 }
 
@@ -175,21 +174,20 @@ impl<'a> Errors<'a> {
     fn new(audience: &'a Audience) -> Self {
         Self {
             last_success: Utc::now(),
-            notified: false,
+            reminder: None,
             audience,
         }
     }
 
     fn forget_errors(&mut self, meters: &Meters) {
-        if self.notified {
+        if self.reminder.take().is_some() {
             meters.increment_cleared_errors(true);
         }
         self.last_success = Utc::now();
-        self.notified = false;
     }
 
     fn notify_success(&mut self, message_sink: &stateless::Sender<Message>, meters: &Meters) {
-        if self.notified {
+        if self.reminder.take().is_some() {
             let msg = new_message(
                 "I am on talking terms with the Tesla again",
                 MessagePriority::Error,
@@ -199,13 +197,13 @@ impl<'a> Errors<'a> {
             meters.increment_cleared_errors(false);
         }
         self.last_success = Utc::now();
-        self.notified = false;
     }
 
     const FAILURE_NOTIFICATION_INTERVAL: TimeDelta = time_delta_constant!(30 minutes);
 
-    fn notify_errors(&mut self, message_sink: &stateless::Sender<Message>, meters: &Meters) {
-        if !self.notified && self.last_success.add(Self::FAILURE_NOTIFICATION_INTERVAL) < Utc::now()
+    fn notify_errors(&mut self, reminders: &ReminderService, reminder_key: &str, meters: &Meters) {
+        if self.reminder.is_none()
+            && self.last_success.add(Self::FAILURE_NOTIFICATION_INTERVAL) < Utc::now()
         {
             meters.increment_notified_errors();
             let msg = new_message(
@@ -213,8 +211,7 @@ impl<'a> Errors<'a> {
                 MessagePriority::Error,
                 self.audience,
             );
-            message_sink.try_send(msg);
-            self.notified = true;
+            self.reminder = Some(reminders.create(reminder_key, msg));
         }
     }
 }
@@ -225,19 +222,23 @@ enum IncomingStatus {
     Hurried,
 }
 
+#[allow(clippy::too_many_lines)]
 #[must_use]
 pub fn run(
     car: &car::Config,
     tesla: &Config,
     rx: stateless::Receiver<Command>,
     rx_token: stateful::Receiver<Arc<Token>>,
+    reminders: &ReminderService,
 ) -> stateless::Receiver<Message> {
     let car = car.clone();
     let tesla = tesla.clone();
+    let reminders = reminders.clone();
     let (message_tx, message_rx) = stateless::create_pipe("tesla_command_processor");
 
     spawn(async move {
         let id = &car.id;
+        let reminder_key = format!("{id}/not_talking");
 
         let mut s = rx.subscribe().await;
         let mut s_token = rx_token.subscribe().await;
@@ -282,7 +283,7 @@ pub fn run(
                                 next_try_instant: Instant::now() + duration,
                             });
 
-                            errors.notify_errors(&message_tx, &meters);
+                            errors.notify_errors(&reminders, &reminder_key, &meters);
                         }
                         Err(err) => {
                             let duration = Duration::from_mins(1);
@@ -292,7 +293,7 @@ pub fn run(
                                 command: try_command.command,
                                 next_try_instant: Instant::now() + duration,
                             });
-                            errors.notify_errors(&message_tx, &meters);
+                            errors.notify_errors(&reminders, &reminder_key, &meters);
                         }
                     }
                 }

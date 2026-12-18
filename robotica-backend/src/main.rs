@@ -768,7 +768,7 @@ fn monitor_tesla(
         outputs.charging_information,
     );
 
-    tesla::command_processor::run(car, tesla, outputs.commands, token.clone())
+    tesla::command_processor::run(car, tesla, outputs.commands, token.clone(), reminders)
         .send_to(message_sink);
 
     let monitor_doors_receivers = tesla::monitor_doors::MonitorInputs::from_receivers(&receivers);
