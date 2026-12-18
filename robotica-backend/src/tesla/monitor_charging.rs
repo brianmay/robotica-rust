@@ -235,19 +235,18 @@ pub fn monitor_charging(
             }
 
             let is_at_home = tesla_state.is_at_home;
-            if was_at_home != is_at_home && matches!(ps.auto_charge, AutoCharge::Manual) {
-                // A manual charge override is easy to forget, leaving the car
-                // charging at expensive times. Clear it whenever the car
-                // leaves or arrives home, so the override never outlives the
-                // stay it was set for.
+            if was_at_home && !is_at_home && matches!(ps.auto_charge, AutoCharge::Manual) {
+                // A manual charge override set at home is easy to forget,
+                // leaving the car charging at expensive times: clear it when
+                // the car leaves home. A manual override set while away is
+                // assumed deliberate (e.g. public charging) and survives
+                // arrival home; the switch-to-auto alert covers the
+                // accidental cases.
                 ps.auto_charge = AutoCharge::Auto;
                 psr.save(&ps).unwrap_or_else(|e| {
                     error!(%id, "Error saving persistent state: {}", e);
                 });
-                info!(
-                    %id,
-                    "Auto charge re-enabled after home transition (it was left on manual)"
-                );
+                info!(%id, "Auto charge re-enabled after leaving home (it was left on manual)");
             }
 
             let send_left_home_commands = was_at_home && !is_at_home;
