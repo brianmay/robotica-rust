@@ -730,7 +730,7 @@ fn monitor_tesla(
         &SendOptions::new(),
     );
 
-    let charge_request = charge_state.map(|(_, state)| *state.get_result());
+    let charge_request = charge_state.clone().map(|(_, state)| *state.get_result());
 
     let expensive = tesla::monitor_location::expensive_price(
         prices.clone(),
@@ -740,7 +740,7 @@ fn monitor_tesla(
 
     let monitor_charging_receivers = tesla::monitor_charging::Inputs::from_receivers(
         &receivers,
-        charge_request.clone(),
+        charge_request,
         auto_charge,
         locations.is_home,
     );
@@ -763,7 +763,7 @@ fn monitor_tesla(
         car,
         message_sink.clone(),
         locations.location,
-        charge_request,
+        charge_state,
         expensive,
         outputs.charging_information,
     );

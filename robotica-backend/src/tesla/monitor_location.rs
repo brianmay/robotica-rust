@@ -1,7 +1,11 @@
 use std::time::Duration;
 
-use chrono::{DateTime, Timelike, Utc};
-use robotica_common::robotica::{message::Message, message::MessagePriority, zones::OccupiedZones};
+use chrono::{DateTime, TimeDelta, Timelike, Utc};
+use robotica_common::robotica::{
+    amber::user_plan::UserPlan,
+    message::{Message, MessagePriority},
+    zones::OccupiedZones,
+};
 use robotica_tokio::{
     pipes::{stateful, stateless, Subscriber, Subscription},
     services::tesla::api::ChargingStateEnum,
@@ -12,7 +16,14 @@ use tokio::select;
 use tokio::time::{interval, MissedTickBehavior};
 use tracing::{debug, error};
 
-use crate::{amber::car::ChargeRequest, amber::Prices, car, tesla::AutoCharge};
+use crate::{
+    amber::{
+        car::{ChargeRequest, State},
+        Prices,
+    },
+    car,
+    tesla::AutoCharge,
+};
 
 use super::{private::new_message, ChargingInformation, PluginAction};
 
@@ -187,7 +198,7 @@ pub fn monitor(
     car: &car::Config,
     message_sink: stateless::Sender<Message>,
     location_stream: stateful::Receiver<OccupiedZones>,
-    charge_request: stateful::Receiver<ChargeRequest>,
+    charge_state: stateful::Receiver<State>,
     expensive: stateful::Receiver<bool>,
     charging_info: stateful::Receiver<ChargingInformation>,
 ) -> stateful::Receiver<PluginAction> {
@@ -200,7 +211,7 @@ pub fn monitor(
         let name = &car.name;
 
         let mut location_s = location_stream.subscribe().await;
-        let mut charge_request_s = charge_request.subscribe().await;
+        let mut charge_state_s = charge_state.subscribe().await;
         let mut expensive_s = expensive.subscribe().await;
         let mut charging_info_s = charging_info.subscribe().await;
 
@@ -209,8 +220,8 @@ pub fn monitor(
             return;
         };
 
-        let Ok(mut charge_request) = charge_request_s.recv().await else {
-            error!(%id, "Failed to get initial charge request information");
+        let Ok(mut charge_state) = charge_state_s.recv().await else {
+            error!(%id, "Failed to get initial charge state information");
             return;
         };
 
@@ -244,11 +255,25 @@ pub fn monitor(
         window_ticker.tick().await;
 
         loop {
-            let time = chrono::Local::now();
-            let in_window = (18..=22).contains(&time.hour());
+            let local_time = chrono::Local::now();
+            let utc_time = local_time.to_utc();
+            let in_window = (18..=22).contains(&local_time.hour());
 
-            let would_charge_at_home = matches!(charge_request, ChargeRequest::ChargeTo(limit) if limit > charging_info.battery_level)
-                || (in_window && charging_info.battery_level < 70);
+            let charge_request = charge_state.get_result();
+            let charge_time = charge_state
+                .combined
+                .get_plan()
+                .get()
+                .map(UserPlan::get_start_time);
+            let would_charge_now = matches!(charge_request, ChargeRequest::ChargeTo(limit) if *limit > charging_info.battery_level);
+            let would_charge_soon = charge_time.map_or_else(
+                || false,
+                |t| t.signed_duration_since(utc_time) <= TimeDelta::hours(2),
+            );
+            let would_charge_overnight = charge_time.is_some();
+
+            let would_charge_at_home =
+                would_charge_now || would_charge_soon || (in_window && would_charge_overnight);
 
             let is_at_home = location.is_at_home();
 
@@ -275,8 +300,8 @@ pub fn monitor(
                     announce_charging_state(&car, &charging_info, &new_charging_info, &message_sink);
                     charging_info = new_charging_info;
                 },
-                Ok(new_charge_request) = charge_request_s.recv() => {
-                    charge_request = new_charge_request;
+                Ok(new_charge_state) = charge_state_s.recv() => {
+                    charge_state = new_charge_state;
                 }
                 Ok(new_expensive) = expensive_s.recv() => {
                     expensive = new_expensive;

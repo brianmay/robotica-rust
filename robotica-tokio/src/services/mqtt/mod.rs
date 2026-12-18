@@ -775,7 +775,10 @@ mod tests {
     #[test]
     fn test_mqtt_tls_config() {
         let config = mqtt_tls_config(RootCertStore::empty()).unwrap();
-        assert!(!config.crypto_provider().cipher_suites.is_empty());
+        assert_ne!(
+            config.crypto_provider().cipher_suites,
+            [] as [rumqttc::tokio_rustls::rustls::SupportedCipherSuite; 0]
+        );
         if let Some(provider) = rustls::crypto::CryptoProvider::get_default() {
             assert!(std::sync::Arc::ptr_eq(config.crypto_provider(), provider));
         }
