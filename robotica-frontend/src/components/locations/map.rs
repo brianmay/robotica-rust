@@ -306,21 +306,7 @@ impl MapComponent {
     fn capture_bounds_from_map(&mut self, leaflet_id: i32) {
         let layer = self.draw_layer.get_layer(leaflet_id);
         let polygon: leaflet::Polygon = layer.unchecked_into();
-        let exterior = polygon
-            .get_lat_lngs()
-            .iter()
-            .flat_map(|lat_lng_array| {
-                let lat_lng_array = lat_lng_array.dyn_into::<js_sys::Array>().unwrap();
-                lat_lng_array
-                    .iter()
-                    .map(|lat_lng| {
-                        let lat_lng = lat_lng.unchecked_into::<leaflet::LatLng>();
-                        coord! {x: lat_lng.lng(), y: lat_lng.lat()}
-                    })
-                    .collect::<Vec<_>>()
-            })
-            .collect::<Vec<_>>()
-            .pipe(geo::LineString::from);
+        let exterior = lat_lngs_to_line_string(&polygon.get_lat_lngs());
 
         let new_bounds = geo::Polygon::new(exterior, vec![]);
         if let MapObject::Item(ref mut map_zone) = &mut self.object {
@@ -443,6 +429,31 @@ fn get_zone_color(marked_zones: &[i32], zone: &Zone) -> String {
 
 fn is_same_zone_item(a: &ParamObject, b: &ParamObject) -> bool {
     matches!((a, b), (ParamObject::Item(a), ParamObject::Item(b)) if a.id() == b.id())
+}
+
+/// Leaflet's `getLatLngs()` returns either a flat array of `LatLng`s (a
+/// polyline, or a polygon constructed from a flat array of points) or a
+/// nested array holding one array of `LatLng`s per ring (a polygon with
+/// holes). Flatten both shapes into a single list of `LatLng`s.
+fn lat_lngs_to_vec(lat_lngs: &js_sys::Array) -> Vec<leaflet::LatLng> {
+    lat_lngs
+        .iter()
+        .flat_map(|value| match value.dyn_into::<js_sys::Array>() {
+            Ok(ring) => ring.iter().collect::<Vec<_>>(),
+            Err(lat_lng) => vec![lat_lng],
+        })
+        .map(JsCast::unchecked_into::<leaflet::LatLng>)
+        .collect()
+}
+
+/// Convert the result of Leaflet's `getLatLngs()` into a [`geo::LineString`],
+/// accepting both flat and nested lat/lng arrays.
+fn lat_lngs_to_line_string(lat_lngs: &js_sys::Array) -> geo::LineString<f64> {
+    lat_lngs_to_vec(lat_lngs)
+        .into_iter()
+        .map(|lat_lng| coord! {x: lat_lng.lng(), y: lat_lng.lat()})
+        .collect::<Vec<_>>()
+        .pipe(geo::LineString::from)
 }
 
 impl Component for MapComponent {
@@ -623,21 +634,7 @@ impl Component for MapComponent {
                 true
             }
             Msg::CreatePolygon(polygon) => {
-                let exterior = polygon
-                    .get_lat_lngs()
-                    .iter()
-                    .flat_map(|lat_lng_array| {
-                        let lat_lng_array = lat_lng_array.dyn_into::<js_sys::Array>().unwrap();
-                        lat_lng_array
-                            .iter()
-                            .map(|lat_lng| {
-                                let lat_lng = lat_lng.unchecked_into::<leaflet::LatLng>();
-                                coord! {x: lat_lng.lng(), y: lat_lng.lat()}
-                            })
-                            .collect::<Vec<_>>()
-                    })
-                    .collect::<Vec<_>>()
-                    .pipe(geo::LineString::from);
+                let exterior = lat_lngs_to_line_string(&polygon.get_lat_lngs());
 
                 let zone = CreateZone {
                     name: "New Zone".to_string(),
@@ -651,17 +648,7 @@ impl Component for MapComponent {
                 false
             }
             Msg::CreatePolyline(polyline) => {
-                let lat_lngs = polyline.get_lat_lngs();
-                let points: Vec<leaflet::LatLng> = lat_lngs
-                    .iter()
-                    .flat_map(|inner| {
-                        let inner = inner.dyn_into::<js_sys::Array>().unwrap();
-                        inner
-                            .iter()
-                            .map(wasm_bindgen::JsCast::unchecked_into::<leaflet::LatLng>)
-                            .collect::<Vec<_>>()
-                    })
-                    .collect();
+                let points = lat_lngs_to_vec(&polyline.get_lat_lngs());
 
                 let total_distance = if points.len() >= 2 {
                     let mut total = 0.0;
@@ -692,10 +679,15 @@ impl Component for MapComponent {
 
                 let layer: &leaflet::Layer = polyline.unchecked_ref();
                 layer.bind_tooltip(&tooltip);
+
+                // The layer drawn by leaflet.draw is not on the map yet,
+                // and Polyline.getCenter() throws unless the layer has
+                // been added. Add it to the measurement layer group first,
+                // then anchor the tooltip at the computed center.
+                layer.add_to_layer_group(&self.measurement_layer);
+
                 let center = polyline.get_center();
                 layer.open_tooltip(&center);
-
-                layer.add_to_layer_group(&self.measurement_layer);
 
                 false
             }
@@ -970,12 +962,24 @@ fn create_handler(ctx: &Context<MapComponent>) -> Closure<dyn FnMut(leaflet::Eve
     let create_polyline = ctx.link().callback(Msg::CreatePolyline);
 
     Closure::<dyn FnMut(_)>::new(move |event: leaflet::Event| {
+        // Leaflet.draw reports which tool created the layer in the
+        // `layerType` property of the event; dispatch on that.
+        //
+        // `dyn_into::<leaflet::Polyline>` can not be used here: the leaflet
+        // crate declares the `Polyline` type without a JS class path, so the
+        // generated instanceof check compares against the nonexistent
+        // global `Polyline` symbol and always fails, which used to route
+        // polylines into `Msg::CreatePolygon` where they panicked.
+        let layer_type = js_sys::Reflect::get(event.as_ref(), &JsValue::from_str("layerType"))
+            .ok()
+            .and_then(|value| value.as_string())
+            .unwrap_or_default();
+
         let layer = event.layer();
-        if let Ok(polyline) = layer.clone().dyn_into::<leaflet::Polyline>() {
-            create_polyline.emit(polyline);
+        if layer_type == "polyline" {
+            create_polyline.emit(layer.unchecked_into::<leaflet::Polyline>());
         } else {
-            let polygon = layer.unchecked_into::<leaflet::Polygon>();
-            create_polygon.emit(polygon);
+            create_polygon.emit(layer.unchecked_into::<leaflet::Polygon>());
         }
     })
 }
@@ -1017,4 +1021,86 @@ fn update_tooltip(marker: &leaflet::Marker, location: &LocationMessage) {
     marker
         .unchecked_ref::<leaflet::Layer>()
         .set_tooltip_content(&JsValue::from_str(&text));
+}
+
+#[cfg(all(test, target_arch = "wasm32"))]
+mod tests {
+    #![allow(clippy::unwrap_used)]
+    use super::*;
+    use wasm_bindgen_test::{wasm_bindgen_test, wasm_bindgen_test_configure};
+
+    wasm_bindgen_test_configure!(run_in_browser);
+
+    // `leaflet::LatLng::lat()`/`lng()` are plain property getters, so a
+    // plain object with `lat`/`lng` number properties behaves like a
+    // LatLng for the purposes of these tests.
+    fn fake_lat_lng(lat: f64, lng: f64) -> JsValue {
+        let object = js_sys::Object::new();
+        js_sys::Reflect::set(&object, &JsValue::from_str("lat"), &lat.into()).unwrap();
+        js_sys::Reflect::set(&object, &JsValue::from_str("lng"), &lng.into()).unwrap();
+        object.into()
+    }
+
+    #[wasm_bindgen_test]
+    fn test_lat_lngs_to_vec_flat() {
+        // A polyline created by leaflet.draw has a flat lat/lng array.
+        // This is the shape that used to panic in Msg::CreatePolygon
+        // when the broken instanceof check misrouted polylines there.
+        let flat = js_sys::Array::of3(
+            &fake_lat_lng(-37.862_320, 145.312_381),
+            &fake_lat_lng(-37.863, 145.313),
+            &fake_lat_lng(-37.864, 145.314),
+        );
+
+        let lat_lngs = lat_lngs_to_vec(&flat);
+
+        assert_eq!(lat_lngs.len(), 3);
+        assert!((lat_lngs[0].lat() - -37.862_320).abs() < 1e-9);
+        assert!((lat_lngs[0].lng() - 145.312_381).abs() < 1e-9);
+        assert!((lat_lngs[2].lat() - -37.864).abs() < 1e-9);
+    }
+
+    #[wasm_bindgen_test]
+    fn test_lat_lngs_to_vec_nested() {
+        // A polygon created by leaflet.draw has one array per ring.
+        let ring = js_sys::Array::of3(
+            &fake_lat_lng(-37.862_320, 145.312_381),
+            &fake_lat_lng(-37.863, 145.313),
+            &fake_lat_lng(-37.864, 145.314),
+        );
+        let nested = js_sys::Array::of1(&ring);
+
+        let lat_lngs = lat_lngs_to_vec(&nested);
+
+        assert_eq!(lat_lngs.len(), 3);
+        assert!((lat_lngs[1].lat() - -37.863).abs() < 1e-9);
+        assert!((lat_lngs[1].lng() - 145.313).abs() < 1e-9);
+    }
+
+    #[wasm_bindgen_test]
+    fn test_lat_lngs_to_line_string_flat() {
+        // The panic reported on the deployed site: a flat array of
+        // lat/lng objects reaching the polygon bounds conversion.
+        let flat = js_sys::Array::of2(&fake_lat_lng(-37.0, 145.0), &fake_lat_lng(-38.0, 146.0));
+
+        let line_string = lat_lngs_to_line_string(&flat);
+
+        assert_eq!(line_string.coords().count(), 2);
+        let first = line_string.coords().next().unwrap();
+        assert_eq!(first.x, 145.0);
+        assert_eq!(first.y, -37.0);
+    }
+
+    #[wasm_bindgen_test]
+    fn test_lat_lngs_to_line_string_nested() {
+        let ring = js_sys::Array::of2(&fake_lat_lng(-37.0, 145.0), &fake_lat_lng(-38.0, 146.0));
+        let nested = js_sys::Array::of1(&ring);
+
+        let line_string = lat_lngs_to_line_string(&nested);
+
+        assert_eq!(line_string.coords().count(), 2);
+        let second = line_string.coords().nth(1).unwrap();
+        assert_eq!(second.x, 146.0);
+        assert_eq!(second.y, -38.0);
+    }
 }
