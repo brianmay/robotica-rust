@@ -1,16 +1,17 @@
 //! Hot water request and state
 
-use serde::Deserialize;
+use serde::{Deserialize, Serialize};
 
 use super::combined;
 
 /// Hot water request
-#[derive(Copy, Clone, Eq, PartialEq, Debug, Deserialize)]
+#[derive(Copy, Clone, Eq, PartialEq, Debug, Default, Serialize, Deserialize)]
 #[serde(rename_all = "snake_case")]
 pub enum Request {
     /// Heat the water
     Heat,
     /// Do not heat the water
+    #[default]
     DoNotHeat,
 }
 
@@ -24,7 +25,7 @@ impl std::fmt::Display for Request {
 }
 
 /// Hot water state
-#[derive(Clone, PartialEq, Debug, Deserialize)]
+#[derive(Clone, PartialEq, Debug, Serialize, Deserialize)]
 pub struct State {
     /// The combined state
     #[serde(flatten)]

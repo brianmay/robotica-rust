@@ -596,7 +596,7 @@ fn monitor_water_heater(
         &SendOptions::new(),
     );
     let water_heater_request = water_heater_state
-        .map(|(_, state)| state.get_result())
+        .map(|(_, state)| *state.get_result())
         .rate_limit("amber/water_heater/ratelimit", Duration::from_mins(5));
 
     water_heater_request.for_each(move |(old, current)| {
@@ -730,7 +730,7 @@ fn monitor_tesla(
         &SendOptions::new(),
     );
 
-    let charge_request = charge_state.map(|(_, state)| state.get_result());
+    let charge_request = charge_state.map(|(_, state)| *state.get_result());
 
     let expensive = tesla::monitor_location::expensive_price(
         prices.clone(),

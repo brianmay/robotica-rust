@@ -1,83 +1,13 @@
 use std::{fmt::Debug, str::FromStr};
 
-use chrono::{DateTime, Datelike, TimeZone, Timelike, Utc};
 use evalexpr::{
     build_operator_tree, ContextWithMutableVariables, DefaultNumericTypes, EvalexprError,
     HashMapContext, Node, Value,
 };
-use robotica_common::datetime::{num_days_from_ce, week_day_to_string};
-use robotica_common::robotica::entities::Id;
 use serde::{Deserialize, Deserializer, Serialize, Serializer};
 
-use super::GeneralPrices;
-
-#[derive(Debug, PartialEq, Clone, Serialize, Deserialize)]
-pub struct Context {
-    days_since_epoch: i32,
-    hour: i32,
-    day_of_week: String,
-    current_price: f32,
-    weighted_price: f32,
-    is_on: bool,
-}
-
-impl Context {
-    pub fn new<TZ: TimeZone>(
-        id: &Id,
-        prices: &GeneralPrices,
-        now: DateTime<Utc>,
-        is_on: bool,
-        timezone: &TZ,
-    ) -> Self {
-        let local = now.with_timezone(timezone);
-        let day_of_week = week_day_to_string(local.weekday());
-        let hour = i32::try_from(local.hour()).unwrap_or(-1);
-        let date = local.date_naive();
-
-        let current_price = prices
-            .current(&now)
-            .map_or(100.0, super::api::PriceResponse::effective_per_kwh);
-        let weighted_price = prices.get_weighted_price(id, now).unwrap_or(100.0);
-
-        Self {
-            days_since_epoch: num_days_from_ce(&date),
-            day_of_week,
-            hour,
-            current_price,
-            weighted_price,
-            is_on,
-        }
-    }
-
-    fn to_evalexpr_context(&self) -> HashMapContext<DefaultNumericTypes> {
-        let mut ctx = HashMapContext::new();
-        ctx.set_value(
-            "days_since_epoch".into(),
-            Value::Int(i64::from(self.days_since_epoch)),
-        )
-        .ok();
-        ctx.set_value(
-            "day_of_week".into(),
-            Value::String(self.day_of_week.clone()),
-        )
-        .ok();
-        ctx.set_value("hour".into(), Value::Int(i64::from(self.hour)))
-            .ok();
-        ctx.set_value(
-            "current_price".into(),
-            Value::Float(f64::from(self.current_price)),
-        )
-        .ok();
-        ctx.set_value(
-            "weighted_price".into(),
-            Value::Float(f64::from(self.weighted_price)),
-        )
-        .ok();
-        ctx.set_value("is_on".into(), Value::Boolean(self.is_on))
-            .ok();
-        ctx
-    }
-}
+pub use robotica_common::robotica::amber::rules::Context;
+use robotica_common::robotica::amber::rules::{Rule as CommonRule, RuleSet as CommonRuleSet};
 
 /// A compiled evalexpr condition.
 #[derive(Clone)]
@@ -202,7 +132,7 @@ impl<T> RuleSet<T> {
     }
 
     pub fn apply(&self, context: &Context) -> Option<&T> {
-        let ctx = context.to_evalexpr_context();
+        let ctx = to_evalexpr_context(context);
         self.rules
             .iter()
             .find(|rule| {
@@ -216,4 +146,47 @@ impl<T> RuleSet<T> {
             })
             .map(|rule| &rule.result)
     }
+
+    /// Get the rules in their shared, unparsed representation used on the
+    /// wire (conditions as source strings).
+    pub fn to_common(&self) -> CommonRuleSet<T>
+    where
+        T: Clone,
+    {
+        CommonRuleSet::new(
+            self.rules
+                .iter()
+                .map(|rule| CommonRule::new(rule.condition.source.clone(), rule.result.clone()))
+                .collect(),
+        )
+    }
+}
+
+fn to_evalexpr_context(context: &Context) -> HashMapContext<DefaultNumericTypes> {
+    let mut ctx = HashMapContext::new();
+    ctx.set_value(
+        "days_since_epoch".into(),
+        Value::Int(i64::from(context.get_days_since_epoch())),
+    )
+    .ok();
+    ctx.set_value(
+        "day_of_week".into(),
+        Value::String(context.get_day_of_week().to_string()),
+    )
+    .ok();
+    ctx.set_value("hour".into(), Value::Int(i64::from(context.get_hour())))
+        .ok();
+    ctx.set_value(
+        "current_price".into(),
+        Value::Float(f64::from(context.get_current_price())),
+    )
+    .ok();
+    ctx.set_value(
+        "weighted_price".into(),
+        Value::Float(f64::from(context.get_weighted_price())),
+    )
+    .ok();
+    ctx.set_value("is_on".into(), Value::Boolean(context.get_is_on()))
+        .ok();
+    ctx
 }

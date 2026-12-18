@@ -6,6 +6,7 @@ use crate::{
 use super::{rules, user_plan::SleepUntilPlan, MaybeUserPlan, Prices};
 use chrono::{DateTime, Local, NaiveTime, TimeDelta, TimeZone, Utc};
 use opentelemetry::metrics::Meter;
+pub use robotica_common::robotica::amber::car::{ChargeRequest, State};
 use robotica_common::{
     datetime::time_delta,
     mqtt::{Json, Parsed},
@@ -28,14 +29,6 @@ use tokio::{
 };
 use tracing::{debug, error, info};
 
-#[derive(Copy, Clone, Eq, PartialEq, Debug, Deserialize, Serialize)]
-#[serde(tag = "type", content = "value")]
-#[serde(rename_all = "snake_case")]
-pub enum ChargeRequest {
-    ChargeTo(u8),
-    // DoNotCharge,
-}
-
 impl combined::RequestTrait for ChargeRequest {
     type GaugeType = u64;
 
@@ -51,12 +44,6 @@ impl combined::RequestTrait for ChargeRequest {
 
     fn get_nil_meter_value() -> Self::GaugeType {
         0
-    }
-}
-
-impl Default for ChargeRequest {
-    fn default() -> Self {
-        Self::ChargeTo(0)
     }
 }
 
@@ -522,24 +509,6 @@ fn estimate_to_limit<T: TimeZone>(
         );
     }
     estimated_charge_time
-}
-
-#[derive(Debug, Serialize, PartialEq, Clone)]
-pub struct State {
-    pub battery_level: u8,
-    pub min_charge_tomorrow: u8,
-
-    #[serde(flatten)]
-    pub combined: combined::State<ChargeRequest>,
-
-    pub charge_end_time: SetChargeEndTime,
-}
-
-impl State {
-    #[must_use]
-    pub const fn get_result(&self) -> ChargeRequest {
-        self.combined.get_result()
-    }
 }
 
 const fn estimate_charge_time(battery_level: u8, min_charge_tomorrow: u8) -> Option<TimeDelta> {

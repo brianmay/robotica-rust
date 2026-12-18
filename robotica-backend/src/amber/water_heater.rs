@@ -6,6 +6,7 @@ use super::{
 };
 use chrono::{DateTime, Local, NaiveTime, TimeDelta, TimeZone, Utc};
 use opentelemetry::metrics::Meter;
+pub use robotica_common::robotica::amber::water_heater::{Request, State};
 use robotica_common::{
     datetime::{time_delta, utc_now},
     mqtt::Json,
@@ -24,14 +25,6 @@ use serde::{Deserialize, Serialize};
 use std::sync::Arc;
 use tokio::select;
 use tracing::{error, info};
-
-#[derive(Copy, Clone, Eq, PartialEq, Debug, Serialize, Deserialize, Default)]
-#[serde(rename_all = "snake_case")]
-pub enum Request {
-    Heat,
-    #[default]
-    DoNotHeat,
-}
 
 impl combined::Max for Request {
     fn max(self, other: Self) -> Self {
@@ -160,18 +153,6 @@ fn get_cheap_day<T: TimeZone>(now: DateTime<Utc>, local: &T) -> (DateTime<Utc>, 
     (start_day, end_day)
 }
 
-#[derive(Clone, PartialEq, Serialize, Debug)]
-pub struct State {
-    #[serde(flatten)]
-    pub combined: combined::State<Request>,
-}
-
-impl State {
-    pub const fn get_result(&self) -> Request {
-        self.combined.get_result()
-    }
-}
-
 #[allow(clippy::too_many_arguments)]
 fn process<T: TimeZone>(
     id: &Id,
@@ -198,7 +179,7 @@ fn process<T: TimeZone>(
         now,
         timezone,
     );
-    let request = state.get_result();
+    let request = *state.get_result();
 
     let state = State { combined: state };
 
@@ -692,9 +673,8 @@ mod tests {
         let plan = HeatPlan::new_test(3.6, start_time, end_time, Request::Heat);
 
         // Act
-        let request =
-            combined::get_request(&id, &plan, &rules, &prices, is_on, None, now, &timezone)
-                .get_result();
+        let state = combined::get_request(&id, &plan, &rules, &prices, is_on, None, now, &timezone);
+        let request = *state.get_result();
 
         // Assert
         assert_eq!(request, expected);

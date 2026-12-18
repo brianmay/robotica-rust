@@ -1,7 +1,7 @@
 use chrono::{DateTime, TimeZone, Utc};
 use opentelemetry::{global, metrics::Meter, KeyValue};
+use robotica_common::robotica::amber::combined::State;
 use robotica_common::robotica::entities::Id;
-use serde::Serialize;
 use std::fmt::Debug;
 use tracing::info;
 
@@ -63,34 +63,6 @@ impl<R: RequestTrait> Meters<R> {
     }
 }
 
-#[derive(Debug, Serialize, PartialEq, Clone)]
-pub struct State<R> {
-    time: DateTime<Utc>,
-    plan: MaybeUserPlan<R>,
-
-    rules: RuleSet<R>,
-    rules_result: Option<R>,
-    rules_context: Context,
-
-    result: R,
-}
-
-impl<R> State<R> {
-    // pub const fn get_plan(&self) -> &MaybeUserPlan<R> {
-    //     &self.plan
-    // }
-
-    // pub const fn get_rules(&self) -> &RuleSet<R> {
-    //     &self.rules
-    // }
-}
-
-impl<R: Copy> State<R> {
-    pub const fn get_result(&self) -> R {
-        self.result
-    }
-}
-
 #[must_use]
 #[allow(clippy::too_many_arguments)]
 pub fn get_request<R, TZ>(
@@ -140,14 +112,14 @@ where
         meters.set_requested(Some(combined_result), Reason::Combined);
     }
 
-    State {
-        time: now,
-        result: combined_result,
-        plan: plan.clone(),
-        rules: rules.clone(),
+    State::new(
+        now,
+        plan.clone(),
+        rules.to_common(),
+        context,
         rules_result,
-        rules_context: context,
-    }
+        combined_result,
+    )
 }
 
 #[cfg(test)]
@@ -302,9 +274,9 @@ mod tests {
 
         let state = get_request(&id, &plan, &rules, &prices, false, None, now, &timezone);
 
-        assert_eq!(state.time, now);
-        assert_eq!(state.rules_result, expected_rules);
-        assert_eq!(state.get_result(), expected_result);
-        assert_eq!(state.plan, plan);
+        assert_eq!(state.get_time(), now);
+        assert_eq!(state.get_rules_result(), expected_rules.as_ref());
+        assert_eq!(*state.get_result(), expected_result);
+        assert_eq!(state.get_plan(), &plan);
     }
 }
