@@ -7,7 +7,7 @@ use tracing::info;
 
 use crate::amber::rules::Context;
 
-use super::{rules::RuleSet, user_plan::MaybeUserPlan, GeneralPrices};
+use super::{rules::RuleSet, GeneralPrices, MaybeUserPlan};
 
 pub trait Max {
     fn max(self, other: Self) -> Self;

@@ -3,7 +3,7 @@ use crate::{
     car,
 };
 
-use super::{rules, user_plan::MaybeUserPlan, Prices};
+use super::{rules, user_plan::SleepUntilPlan, MaybeUserPlan, Prices};
 use chrono::{DateTime, Local, NaiveTime, TimeDelta, TimeZone, Utc};
 use opentelemetry::metrics::Meter;
 use robotica_common::{
@@ -69,12 +69,6 @@ impl combined::Max for ChargeRequest {
 }
 
 type ChargePlan = MaybeUserPlan<ChargeRequest>;
-
-impl ChargePlan {
-    const fn none() -> Self {
-        Self::new_none()
-    }
-}
 
 #[derive(Debug, Serialize, Deserialize)]
 struct PersistentState {
@@ -231,7 +225,7 @@ pub fn run(
                     if v_is_charging {
                         info!(%id, "Plan ended, but was still charging, estimated time was too short");
                     }
-                    ps.charge_plan = MaybeUserPlan::none();
+                    ps.charge_plan = MaybeUserPlan::new_none();
                 },
                 () = ps.sleep_until_override_charge_expired() => {
                     info!(%id, "Charge end time override expired");
@@ -409,18 +403,21 @@ fn get_new_plan_to_min_charge(
 ) -> MaybeUserPlan<ChargeRequest> {
     let estimated_charge_time_to_min = estimate_to_limit(id, battery_level, now, limit, timezone);
 
-    estimated_charge_time_to_min.map_or_else(MaybeUserPlan::none, |estimated_charge_time_to_min| {
-        let request = ChargeRequest::ChargeTo(limit);
-        MaybeUserPlan::get_cheapest(
-            id,
-            7.68,
-            now,
-            end_time,
-            estimated_charge_time_to_min,
-            prices,
-            request,
-        )
-    })
+    estimated_charge_time_to_min.map_or_else(
+        MaybeUserPlan::new_none,
+        |estimated_charge_time_to_min| {
+            let request = ChargeRequest::ChargeTo(limit);
+            MaybeUserPlan::get_cheapest(
+                id,
+                7.68,
+                now,
+                end_time,
+                estimated_charge_time_to_min,
+                prices,
+                request,
+            )
+        },
+    )
 }
 
 #[allow(clippy::cognitive_complexity)]
@@ -499,7 +496,7 @@ fn get_new_plan(
     }
 
     info!(%id, "No plan found");
-    MaybeUserPlan::none()
+    MaybeUserPlan::new_none()
 }
 
 fn estimate_to_limit<T: TimeZone>(
