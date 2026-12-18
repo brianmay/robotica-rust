@@ -1,6 +1,5 @@
 //! The combined plan and rules amber state
 
-use chrono::{DateTime, Utc};
 use serde::{Deserialize, Serialize};
 
 use crate::robotica::amber::rules::Context;
@@ -10,9 +9,6 @@ use super::{rules::RuleSet, user_plan::MaybeUserPlan};
 /// The combined plan and rules amber state
 #[derive(Debug, Serialize, Deserialize, PartialEq, Clone)]
 pub struct State<R> {
-    /// The time of the state
-    time: DateTime<Utc>,
-
     /// The user plan
     plan: MaybeUserPlan<R>,
 
@@ -33,7 +29,6 @@ impl<R> State<R> {
     /// Create a new combined state.
     #[must_use]
     pub const fn new(
-        time: DateTime<Utc>,
         plan: MaybeUserPlan<R>,
         rules: RuleSet<R>,
         rules_context: Context,
@@ -41,19 +36,12 @@ impl<R> State<R> {
         result: R,
     ) -> Self {
         Self {
-            time,
             plan,
             rules,
             rules_context,
             rules_result,
             result,
         }
-    }
-
-    /// Get the time of the state
-    #[must_use]
-    pub const fn get_time(&self) -> DateTime<Utc> {
-        self.time
     }
 
     /// Get the new plan

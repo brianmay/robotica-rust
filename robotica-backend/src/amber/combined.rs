@@ -113,7 +113,6 @@ where
     }
 
     State::new(
-        now,
         plan.clone(),
         rules.to_common(),
         context,
@@ -274,7 +273,6 @@ mod tests {
 
         let state = get_request(&id, &plan, &rules, &prices, false, None, now, &timezone);
 
-        assert_eq!(state.get_time(), now);
         assert_eq!(state.get_rules_result(), expected_rules.as_ref());
         assert_eq!(*state.get_result(), expected_result);
         assert_eq!(state.get_plan(), &plan);
