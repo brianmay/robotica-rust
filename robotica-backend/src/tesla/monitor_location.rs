@@ -1,6 +1,6 @@
 use std::time::Duration;
 
-use chrono::{DateTime, TimeDelta, Timelike, Utc};
+use chrono::{DateTime, Local, TimeDelta, Timelike, Utc};
 use robotica_common::robotica::{
     amber::user_plan::UserPlan,
     message::{Message, MessagePriority},
@@ -142,6 +142,37 @@ const fn should_switch_to_auto(
         }
 }
 
+/// Whether auto mode would charge the car while it is at home.
+///
+/// True when a charge is requested now, or a scheduled charge that still
+/// has work to do starts soon or falls tonight while in the plug-in
+/// window.
+///
+/// A scheduled charge only counts while its limit is still above the
+/// battery level: once the battery has reached the plan's limit (the
+/// charge completed, or the car was charged manually past it), auto mode
+/// has nothing left to do tonight, so it must not trigger alerts.
+fn would_charge_at_home(
+    charge_request: ChargeRequest,
+    plan: Option<&UserPlan<ChargeRequest>>,
+    battery_level: u8,
+    local_time: DateTime<Local>,
+) -> bool {
+    if matches!(charge_request, ChargeRequest::ChargeTo(limit) if limit > battery_level) {
+        return true;
+    }
+
+    let in_window = (18..=22).contains(&local_time.hour());
+
+    plan.is_some_and(|plan| {
+        let charge_pending =
+            matches!(plan.get_request(), ChargeRequest::ChargeTo(limit) if *limit > battery_level);
+        let starts_soon =
+            plan.get_start_time().signed_duration_since(local_time) <= TimeDelta::hours(2);
+        charge_pending && (starts_soon || in_window)
+    })
+}
+
 /// Whether the current general price is expensive enough that charging on
 /// manual charge should be alerted on, at the given time.
 fn is_expensive(prices: &Prices, threshold: f32, now: DateTime<Utc>) -> bool {
@@ -242,12 +273,12 @@ pub fn monitor(
             charging_info
         );
 
-        // The in_window check in the loop body depends on the current time,
-        // but the select! below only wakes when the location, charge request
-        // or charging information changes. This timer is required so that
-        // in_window is re-evaluated as time passes; without it the 18:00-22:00
-        // window would never be entered or left while the car is asleep and no
-        // charge plan is active.
+        // The plug-in window check (18:00-22:00) in the loop body depends on
+        // the current time, but the select! below only wakes when the
+        // location, charge state or charging information changes. This timer
+        // is required so that the window is re-evaluated as time passes;
+        // without it the window would never be entered or left while the
+        // car is asleep and no charge plan is active.
         let mut window_ticker = interval(Duration::from_mins(5));
         window_ticker.set_missed_tick_behavior(MissedTickBehavior::Skip);
         // The first tick completes immediately; consume it so the timer does
@@ -256,24 +287,12 @@ pub fn monitor(
 
         loop {
             let local_time = chrono::Local::now();
-            let utc_time = local_time.to_utc();
-            let in_window = (18..=22).contains(&local_time.hour());
-
-            let charge_request = charge_state.get_result();
-            let charge_time = charge_state
-                .combined
-                .get_plan()
-                .get()
-                .map(UserPlan::get_start_time);
-            let would_charge_now = matches!(charge_request, ChargeRequest::ChargeTo(limit) if *limit > charging_info.battery_level);
-            let would_charge_soon = charge_time.map_or_else(
-                || false,
-                |t| t.signed_duration_since(utc_time) <= TimeDelta::hours(2),
+            let would_charge_at_home = would_charge_at_home(
+                *charge_state.get_result(),
+                charge_state.combined.get_plan().get(),
+                charging_info.battery_level,
+                local_time,
             );
-            let would_charge_overnight = charge_time.is_some();
-
-            let would_charge_at_home =
-                would_charge_now || would_charge_soon || (in_window && would_charge_overnight);
 
             let is_at_home = location.is_at_home();
 
@@ -336,10 +355,33 @@ pub fn monitor(
 
 #[cfg(test)]
 mod tests {
+    #![allow(clippy::unwrap_used)]
+
+    use chrono::{Local, TimeZone};
+    use robotica_common::robotica::amber::user_plan::MaybeUserPlan;
+
     use robotica_tokio::services::tesla::api::ChargingStateEnum;
 
     use super::super::{AutoCharge, ChargingInformation};
     use super::*;
+
+    fn local_at(hour: u32) -> DateTime<Local> {
+        Local.with_ymd_and_hms(2026, 12, 18, hour, 0, 0).unwrap()
+    }
+
+    fn charge_plan(
+        start_offset: TimeDelta,
+        limit: u8,
+        time: DateTime<Local>,
+    ) -> MaybeUserPlan<ChargeRequest> {
+        let start_time = time.to_utc() + start_offset;
+        MaybeUserPlan::new_test(
+            7.68,
+            start_time,
+            start_time + TimeDelta::hours(3),
+            ChargeRequest::ChargeTo(limit),
+        )
+    }
 
     fn charging_info(
         charging_state: ChargingStateEnum,
@@ -432,6 +474,84 @@ mod tests {
         let charging_info = charging_info(charging_state, auto_charge);
         assert_eq!(
             should_switch_to_auto(&charging_info, is_at_home, expensive, would_charge_at_home),
+            expected
+        );
+    }
+
+    // No plan and no charge request: auto mode has nothing to do.
+    #[rstest::rstest]
+    #[case(ChargeRequest::ChargeTo(0), None, 60, local_at(14), false)]
+    // Charge requested now (rules): would charge, even outside the window.
+    #[case(ChargeRequest::ChargeTo(80), None, 60, local_at(14), true)]
+    // Plan running (started 1 hour ago), charge still pending: would charge.
+    #[case(
+        ChargeRequest::ChargeTo(0),
+        Some(charge_plan(TimeDelta::hours(-1), 80, local_at(14))),
+        60,
+        local_at(14),
+        true
+    )]
+    // Plan starts within 2 hours, outside the window: would charge.
+    #[case(
+        ChargeRequest::ChargeTo(0),
+        Some(charge_plan(TimeDelta::hours(1), 80, local_at(14))),
+        60,
+        local_at(14),
+        true
+    )]
+    // Plan starts more than 2 hours away, inside the window: would charge.
+    #[case(
+        ChargeRequest::ChargeTo(0),
+        Some(charge_plan(TimeDelta::hours(3), 80, local_at(19))),
+        60,
+        local_at(19),
+        true
+    )]
+    // Plan starts more than 2 hours away, outside the window: not yet.
+    #[case(
+        ChargeRequest::ChargeTo(0),
+        Some(charge_plan(TimeDelta::hours(3), 80, local_at(14))),
+        60,
+        local_at(14),
+        false
+    )]
+    // Charge complete: plan running, battery at the plan limit, more than
+    // 2 hours after start, inside the window. Auto mode has nothing left
+    // to do, so no alert.
+    #[case(
+        ChargeRequest::ChargeTo(0),
+        Some(charge_plan(TimeDelta::hours(-3), 80, local_at(20))),
+        80,
+        local_at(20),
+        false
+    )]
+    // Same, outside the window: no alert.
+    #[case(
+        ChargeRequest::ChargeTo(0),
+        Some(charge_plan(TimeDelta::hours(-3), 80, local_at(14))),
+        80,
+        local_at(14),
+        false
+    )]
+    // Plan not yet started but the battery is already above its limit
+    // (charged manually): the scheduled charge is moot, no alert.
+    #[case(
+        ChargeRequest::ChargeTo(0),
+        Some(charge_plan(TimeDelta::hours(3), 80, local_at(19))),
+        85,
+        local_at(19),
+        false
+    )]
+    fn test_would_charge_at_home(
+        #[case] charge_request: ChargeRequest,
+        #[case] plan: Option<MaybeUserPlan<ChargeRequest>>,
+        #[case] battery_level: u8,
+        #[case] local_time: DateTime<Local>,
+        #[case] expected: bool,
+    ) {
+        let plan = plan.as_ref().and_then(MaybeUserPlan::get);
+        assert_eq!(
+            would_charge_at_home(charge_request, plan, battery_level, local_time),
             expected
         );
     }
