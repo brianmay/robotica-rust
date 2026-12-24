@@ -30,7 +30,9 @@
     "fast-uri": "^4.0.0",
     "body-parser": "^2.4.0",
     "glob": "^15.0.0",
-    "css-what": "^8.1.0"
+    "css-what": "^8.1.0",
+    "domutils": "^4.1.0",
+    "css-select": "^7.0.0"
   },
   "dependencies": {
     "bootstrap": "^5.3.8",
