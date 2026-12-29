@@ -3510,7 +3510,7 @@ dependencies = [
  "js-sys",
  "log",
  "wasm-bindgen",
- "windows-core 0.61.2",
+ "windows-core 0.62.2",
 ]
 
 [[package]]
@@ -3524,9 +3524,9 @@ dependencies = [
 
 [[package]]
 name = "icalendar"
-version = "0.17.18"
+version = "0.17.22"
 source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "6277671423f0b016de074fd087f908bc4892ae9bddbca0e7498e1fbb7d95324e"
+checksum = "f9842ad36d7ac89f596ddfd235f005465f95e58bab58edd1734ee77ca6c25585"
 dependencies = [
  "chrono",
  "chrono-tz",
@@ -7807,7 +7807,7 @@ source = "registry+https://github.com/rust-lang/crates.io-index"
 checksum = "32497e9a4c7b38532efcdebeef879707aa9f794296a4f0244f6f69e9bc8574bd"
 dependencies = [
  "fastrand",
- "getrandom 0.3.4",
+ "getrandom 0.4.4",
  "once_cell",
  "rustix 1.1.6",
  "windows-sys 0.52.0",
