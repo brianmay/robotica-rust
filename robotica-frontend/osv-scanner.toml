@@ -34,3 +34,35 @@ name = "serialize-javascript"
 ecosystem = "npm"
 ignore = true
 reason = "Dev dependency (webpack serialization) — not shipped to production"
+
+[[IgnoredVulns]]
+id = "GHSA-64vc-xmc6-68xc"
+reason = "No fix available; HTML minification is disabled in webpack.config.js."
+
+[[IgnoredVulns]]
+id = "GHSA-8hjf-fpv2-qp3w"
+reason = "No fix available; HTML minification is disabled in webpack.config.js."
+
+[[IgnoredVulns]]
+id = "GHSA-8qm5-hj8f-2jcg"
+reason = "No fix available; HTML minification is disabled in webpack.config.js."
+
+[[IgnoredVulns]]
+id = "GHSA-fqqw-8w82-9whr"
+reason = "No fix available; HTML minification is disabled in webpack.config.js."
+
+[[IgnoredVulns]]
+id = "GHSA-rhj3-8v7v-9x9v"
+reason = "No fix available; HTML minification is disabled in webpack.config.js."
+
+[[IgnoredVulns]]
+id = "GHSA-w94h-pxwq-2r67"
+reason = "No fix available; HTML minification is disabled in webpack.config.js."
+
+[[IgnoredVulns]]
+id = "GHSA-xj2w-hgmw-33h3"
+reason = "No fix available; HTML minification is disabled in webpack.config.js."
+
+[[IgnoredVulns]]
+id = "GHSA-xwg2-h89f-j6f4"
+reason = "No fix available; HTML minification is disabled in webpack.config.js."
