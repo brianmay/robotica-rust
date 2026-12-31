@@ -49,7 +49,7 @@ pub(super) async fn websocket_handler(
             .load()
             .as_ref()
             .as_ref()
-            .map(|client| client.get_auth_url("/"));
+            .and_then(|client| client.get_auth_url("/"));
         ws.on_upgrade(|socket| websocket_error(socket, WsError::NotAuthorized, login_url))
             .into_response()
     }
