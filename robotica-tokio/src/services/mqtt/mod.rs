@@ -366,7 +366,7 @@ pub fn run_client(
                         }
                     }
                 },
-                () = tokio::time::sleep_until(backoff_deadline.unwrap_or(now + Duration::from_secs(10))), if backoff_deadline.is_some() => {
+                () = tokio::time::sleep_until(backoff_deadline.unwrap_or_else(|| now + Duration::from_secs(10))), if backoff_deadline.is_some() => {
                     backoff_deadline = None;
                 },
                 Some(msg) = rx.recv() => {
