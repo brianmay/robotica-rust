@@ -184,7 +184,7 @@ dependencies = [
  "ndk-context",
  "ndk-sys",
  "num_enum",
- "thiserror 2.0.24",
+ "thiserror 2.0.28",
 ]
 
 [[package]]
@@ -574,7 +574,7 @@ dependencies = [
  "num-traits",
  "pastey",
  "rayon",
- "thiserror 2.0.24",
+ "thiserror 2.0.28",
  "v_frame",
  "y4m",
 ]
@@ -2328,7 +2328,7 @@ dependencies = [
  "serde",
  "sif-itree",
  "spade",
- "thiserror 2.0.24",
+ "thiserror 2.0.28",
 ]
 
 [[package]]
@@ -2358,7 +2358,7 @@ dependencies = [
  "rstar 0.9.3",
  "serde",
  "spade",
- "thiserror 2.0.24",
+ "thiserror 2.0.28",
 ]
 
 [[package]]
@@ -2379,7 +2379,7 @@ dependencies = [
  "log",
  "serde",
  "serde_json",
- "thiserror 2.0.24",
+ "thiserror 2.0.28",
 ]
 
 [[package]]
@@ -2393,7 +2393,7 @@ dependencies = [
  "log",
  "scroll",
  "serde_json",
- "thiserror 2.0.24",
+ "thiserror 2.0.28",
  "wkt",
 ]
 
@@ -2616,7 +2616,7 @@ dependencies = [
  "pin-project",
  "serde",
  "serde_json",
- "thiserror 2.0.24",
+ "thiserror 2.0.28",
  "wasm-bindgen",
  "wasm-bindgen-futures",
  "web-sys",
@@ -3536,7 +3536,7 @@ dependencies = [
  "nom 8.0.0",
  "nom-language",
  "rrule",
- "thiserror 2.0.24",
+ "thiserror 2.0.28",
  "uuid",
 ]
 
@@ -3791,7 +3791,7 @@ dependencies = [
  "serde",
  "serde_derive",
  "serde_json",
- "thiserror 2.0.24",
+ "thiserror 2.0.28",
 ]
 
 [[package]]
@@ -3982,7 +3982,7 @@ dependencies = [
  "jni-sys 0.4.1",
  "log",
  "simd_cesu8",
- "thiserror 2.0.24",
+ "thiserror 2.0.28",
  "walkdir",
  "windows-link 0.2.1",
 ]
@@ -4291,7 +4291,7 @@ source = "registry+https://github.com/rust-lang/crates.io-index"
 checksum = "7755f08423275157ad1680aaecc9ccb7e0cc633da3240fea2d1522935cc15c72"
 dependencies = [
  "lyon_path",
- "thiserror 2.0.24",
+ "thiserror 2.0.28",
 ]
 
 [[package]]
@@ -4469,7 +4469,7 @@ dependencies = [
  "objc2-foundation 0.3.2",
  "once_cell",
  "png 0.17.16",
- "thiserror 2.0.24",
+ "thiserror 2.0.28",
  "windows-sys 0.60.2",
 ]
 
@@ -5121,7 +5121,7 @@ dependencies = [
  "reqwest",
  "serde",
  "serde_json",
- "thiserror 2.0.24",
+ "thiserror 2.0.28",
  "url",
  "validator",
 ]
@@ -5189,7 +5189,7 @@ dependencies = [
  "futures-sink",
  "js-sys",
  "pin-project-lite",
- "thiserror 2.0.24",
+ "thiserror 2.0.28",
  "tracing",
 ]
 
@@ -5232,7 +5232,7 @@ dependencies = [
  "opentelemetry_sdk",
  "prost",
  "reqwest",
- "thiserror 2.0.24",
+ "thiserror 2.0.28",
  "tokio",
  "tonic",
  "tonic-types",
@@ -5270,7 +5270,7 @@ dependencies = [
  "percent-encoding",
  "portable-atomic",
  "rand 0.9.4",
- "thiserror 2.0.24",
+ "thiserror 2.0.28",
  "tokio",
  "tokio-stream",
 ]
@@ -5827,7 +5827,7 @@ dependencies = [
  "rustc-hash 2.1.2",
  "rustls",
  "socket2",
- "thiserror 2.0.24",
+ "thiserror 2.0.28",
  "tokio",
  "tracing",
  "web-time",
@@ -5850,7 +5850,7 @@ dependencies = [
  "rustls",
  "rustls-pki-types",
  "slab",
- "thiserror 2.0.24",
+ "thiserror 2.0.28",
  "tinyvec",
  "tracing",
  "web-time",
@@ -5976,7 +5976,7 @@ dependencies = [
  "rand 0.9.4",
  "rand_chacha",
  "simd_helpers",
- "thiserror 2.0.24",
+ "thiserror 2.0.28",
  "v_frame",
  "wasm-bindgen",
 ]
@@ -6244,7 +6244,7 @@ dependencies = [
  "sqlx",
  "tap",
  "test-log",
- "thiserror 2.0.24",
+ "thiserror 2.0.28",
  "tokio",
  "tonic",
  "tracing",
@@ -6272,7 +6272,7 @@ dependencies = [
  "serde",
  "serde_json",
  "tap",
- "thiserror 2.0.24",
+ "thiserror 2.0.28",
  "tracing",
 ]
 
@@ -6294,7 +6294,7 @@ dependencies = [
  "serde",
  "serde_json",
  "serde_yaml_ng",
- "thiserror 2.0.24",
+ "thiserror 2.0.28",
  "tokio",
  "tracing",
  "tracing-subscriber",
@@ -6322,7 +6322,7 @@ dependencies = [
  "serde",
  "serde_json",
  "tap",
- "thiserror 2.0.24",
+ "thiserror 2.0.28",
  "tracing",
  "tracing-wasm",
  "wasm-bindgen",
@@ -6364,7 +6364,7 @@ dependencies = [
  "slint",
  "slint-build",
  "tap",
- "thiserror 2.0.24",
+ "thiserror 2.0.28",
  "tokio",
  "tokio-util",
  "tracing",
@@ -6402,7 +6402,7 @@ dependencies = [
  "serde_yaml_ng",
  "sqlx",
  "tap",
- "thiserror 2.0.24",
+ "thiserror 2.0.28",
  "time",
  "tokio",
  "tower",
@@ -6456,7 +6456,7 @@ dependencies = [
  "chrono-tz",
  "log",
  "regex",
- "thiserror 2.0.24",
+ "thiserror 2.0.28",
 ]
 
 [[package]]
@@ -6601,7 +6601,7 @@ dependencies = [
  "rustls-native-certs",
  "rustls-pemfile",
  "rustls-webpki 0.102.8",
- "thiserror 2.0.24",
+ "thiserror 2.0.28",
  "tokio",
  "tokio-rustls",
  "tokio-stream",
@@ -7271,7 +7271,7 @@ dependencies = [
  "log",
  "memmap2",
  "rustix 1.1.6",
- "thiserror 2.0.24",
+ "thiserror 2.0.28",
  "wayland-backend",
  "wayland-client",
  "wayland-csd-frame",
@@ -7447,7 +7447,7 @@ dependencies = [
  "serde_json",
  "sha2",
  "smallvec",
- "thiserror 2.0.24",
+ "thiserror 2.0.28",
  "time",
  "tokio",
  "tokio-stream",
@@ -7490,7 +7490,7 @@ dependencies = [
  "sqlx-postgres",
  "sqlx-sqlite",
  "syn 2.0.119",
- "thiserror 2.0.24",
+ "thiserror 2.0.28",
  "tokio",
  "url",
 ]
@@ -7518,7 +7518,7 @@ dependencies = [
  "sha1 0.11.0",
  "sha2",
  "sqlx-core",
- "thiserror 2.0.24",
+ "thiserror 2.0.28",
  "time",
  "tracing",
 ]
@@ -7554,7 +7554,7 @@ dependencies = [
  "smallvec",
  "sqlx-core",
  "stringprep",
- "thiserror 2.0.24",
+ "thiserror 2.0.28",
  "time",
  "tracing",
  "whoami",
@@ -7580,7 +7580,7 @@ dependencies = [
  "percent-encoding",
  "serde",
  "sqlx-core",
- "thiserror 2.0.24",
+ "thiserror 2.0.28",
  "time",
  "tracing",
  "url",
@@ -7873,11 +7873,11 @@ dependencies = [
 
 [[package]]
 name = "thiserror"
-version = "2.0.24"
+version = "2.0.28"
 source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "c21300cb2a837045128c2d4c73955e9e85128ad08d789c1b41c24ee1b116d8d6"
+checksum = "4dc5c747d4823c24c0773989248e657999da4f3e6eba09d54d797c5f3f74dced"
 dependencies = [
- "thiserror-impl 2.0.24",
+ "thiserror-impl 2.0.28",
 ]
 
 [[package]]
@@ -7893,13 +7893,14 @@ dependencies = [
 
 [[package]]
 name = "thiserror-impl"
-version = "2.0.24"
+version = "2.0.28"
 source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "a34eeede7ab47a68da2c8682932c532f95f05d48040854615b1abea0beb3f2a1"
+checksum = "285a655135c72c8fd80c76908cedb9aeff76faef0b3dc113efee16578a50aa0d"
 dependencies = [
  "proc-macro2",
  "quote",
  "syn 3.0.14",
+ "unicode-ident",
 ]
 
 [[package]]
@@ -8436,7 +8437,7 @@ dependencies = [
  "rand 0.9.4",
  "serde",
  "serde_json",
- "thiserror 2.0.24",
+ "thiserror 2.0.28",
  "time",
  "tokio",
  "tracing",
@@ -8462,7 +8463,7 @@ dependencies = [
  "async-trait",
  "rmp-serde",
  "sqlx",
- "thiserror 2.0.24",
+ "thiserror 2.0.28",
  "time",
  "tower-sessions-core",
 ]
@@ -8607,7 +8608,7 @@ dependencies = [
  "log",
  "rand 0.9.4",
  "sha1 0.10.6",
- "thiserror 2.0.24",
+ "thiserror 2.0.28",
 ]
 
 [[package]]
@@ -10012,7 +10013,7 @@ dependencies = [
  "rustversion",
  "serde",
  "slab",
- "thiserror 2.0.24",
+ "thiserror 2.0.28",
  "tokio",
  "tokise",
  "tracing",
@@ -10157,7 +10158,7 @@ dependencies = [
  "proc-macro-crate 3.5.0",
  "proc-macro2",
  "quote",
- "syn 3.0.12",
+ "syn 3.0.14",
  "zbus_names",
  "zvariant",
  "zvariant_utils",
@@ -10337,7 +10338,7 @@ dependencies = [
  "proc-macro-crate 3.5.0",
  "proc-macro2",
  "quote",
- "syn 3.0.12",
+ "syn 3.0.14",
  "zvariant_utils",
 ]
 
@@ -10350,6 +10351,6 @@ dependencies = [
  "proc-macro2",
  "quote",
  "serde",
- "syn 3.0.12",
+ "syn 3.0.14",
  "winnow 1.0.1",
 ]
