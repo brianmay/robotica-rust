@@ -395,11 +395,7 @@ async fn play_message(
 
     // Pause the music while we speak. From here on, whatever goes
     // wrong, we are responsible for restoring the music.
-    let music_was_playing = if should_say {
-        pause_music_if_playing(&config.programs).await?
-    } else {
-        false
-    };
+    let music_was_playing = should_say && pause_music_if_playing(&config.programs).await?;
 
     let say_result = say_message(
         message,
