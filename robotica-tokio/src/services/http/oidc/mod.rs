@@ -3,7 +3,7 @@ mod claims;
 use openid::{error::ClientError, Discovered, Options};
 use robotica_common::user::{Group, User};
 use thiserror::Error;
-use tracing::debug;
+use tracing::{debug, error};
 
 use super::errors::ResponseError;
 
@@ -66,14 +66,22 @@ impl Client {
         Self::new(&self.config).await
     }
 
-    pub fn get_auth_url(&self, origin_url: &str) -> String {
+    /// Returns the URL to redirect the user to for login, or [`None`] if the
+    /// provider's authorization endpoint fails validation.
+    pub fn get_auth_url(&self, origin_url: &str) -> Option<String> {
         let auth_url = self.oidc_client.auth_url(&Options {
             scope: Some(self.config.scopes.clone()),
             state: Some(origin_url.to_string()),
             ..Default::default()
         });
 
-        auth_url.into()
+        match auth_url {
+            Ok(auth_url) => Some(auth_url.into()),
+            Err(e) => {
+                error!("Failed to get auth url: {e}");
+                None
+            }
+        }
     }
 
     #[allow(clippy::cognitive_complexity)]
