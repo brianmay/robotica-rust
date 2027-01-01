@@ -47,12 +47,12 @@
           pkgs-unstable = nixpkgs-unstable.legacyPackages.${system};
           nodejs = pkgs.nodejs;
 
-          wasm-bindgen-cli = pkgs.buildWasmBindgenCli rec {
+          wasm-bindgen-cli = (pkgs.buildWasmBindgenCli rec {
             src = pkgs.fetchCrate {
               pname = "wasm-bindgen-cli";
-              version = "0.2.130";
+              version = "0.2.132";
               registryDl = "https://static.crates.io/crates";
-              hash = "sha256-9Og1O/6/VC3sc5hBjoIWBErmLW2UHGMsTQO+6+m/dng=";
+              hash = "sha256-0pbTFWToqP5jwtI3gB4b22w3nOTHJX79sV8hlV+4Vr4=";
             };
             # src = pkgs.fetchFromGitHub {
             #   owner = "rustwasm";
@@ -64,10 +64,19 @@
             cargoDeps = pkgs.rustPlatform.fetchCargoVendor {
               inherit src;
               inherit (src) pname version;
-              hash = "sha256-j81sUf1m5yXU4FJfGj7GV+hdqVCV8mRmNb0QIsMCjqw=";
+              hash = "sha256-yvbjaXTk8Mk0ETP4NJAzbS8hJffCgxFDoMsVeE25YH0=";
               # hash = pkgs.lib.fakeHash;
             };
-          };
+          }).overrideAttrs (old: {
+            # wasm-bindgen-cli 0.2.132 enables ureq's rustls backend
+            # (aws-lc-rs) by default. nixpkgs' cargo-setup-hook exports
+            # AWS_LC_SYS_USE_SYSTEM=1, which makes aws-lc-sys demand a
+            # system-installed AWS-LC that this derivation does not
+            # provide. Build with upstream's native-tls feature instead,
+            # which uses the openssl already in buildWasmBindgenCli's
+            # buildInputs.
+            cargoBuildFlags = [ "--no-default-features" "--features" "native-tls" ];
+          });
 
           rustPlatform = pkgs.rust-bin.stable.latest.default.override {
             targets = [ "wasm32-unknown-unknown" ];
